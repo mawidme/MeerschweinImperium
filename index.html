@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="theme-color" content="#fff8e7">
+  <title>Meerschwein-Imperium</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="hud">
+    <div class="hud-item" id="hud-day">📅 Tag 0</div>
+    <div class="hud-item" id="hud-money">🪙 0</div>
+    <div class="hud-item" id="hud-level">⭐ Level 1</div>
+    <button id="btn-settings" class="icon-btn" aria-label="Einstellungen">⚙️</button>
+  </header>
+
+  <main id="viewport">
+    <div id="world">
+      <div id="world-content"></div>
+      <div id="fx-layer"></div>
+    </div>
+    <div id="banner"></div>
+  </main>
+
+  <section id="panel"></section>
+
+  <div id="modal" class="hidden"><div class="modal-box" id="modal-box"></div></div>
+  <div id="toast"></div>
+
+  <script src="js/config.js"></script>
+  <script src="js/assets.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/sim.js"></script>
+  <script src="js/ui.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>
