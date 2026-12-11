@@ -33,51 +33,72 @@ function startLevel(s, lvl) {
 }
 
 function makeEgg(s, hatchDay) {
-  return { id: s.nextId++, hatch: hatchDay, x: 0.08 + Math.random() * 0.3, y: 0.7 + Math.random() * 0.22 };
+  return { id: s.nextId++, hatch: hatchDay, ...randomInside('chicken', 0.7) };
 }
 
-/** Eine Nacht + ein Morgen. Gibt einen Bericht für den Morgen zurück. */
+/**
+ * Eine Nacht + ein Morgen. Gibt einen Bericht zurück:
+ * { day, log: [{ icon, label, text, sub, big }] }
+ *   icon  = Bild-Schlüssel oder Emoji, label = kurze Zahl (z.B. "×3"),
+ *   text  = Erklärung (Tooltip), sub = kleines Zusatzbild
+ */
 function advanceDay(s) {
   const log = [];
-  const L = (ic, text, big = false) => log.push({ icon: ic, text, big });
+  const L = (icon, label, text, opts = {}) => log.push({ icon, label, text, ...opts });
   s.day++;
   const d = s.day;
+  s.pending.fox = null; // nicht erwischter Fuchs von gestern ist weg
 
-  // Was gestern nicht eingesammelt wurde, ist weg.
-  s.pending.fox = null;
+  // ================= NACHT =================
 
-  // ---------------- NACHT: Fressen ----------------
-  const order = [...s.animals].sort((a, b) => (b.preg ? 1 : 0) - (a.preg ? 1 : 0) || b.age - a.age);
+  // Futterautomaten füttern die Vergessenen
+  let autoFed = 0;
+  for (const a of s.animals) {
+    if (a.fedToday || !s.buildings['feeder_' + a.sp]) continue;
+    if (takeFood(s, a)) { a.fedToday = true; autoFed++; }
+  }
+  if (autoFed) L('feeder', `×${autoFed}`, `Der Futterautomat hat ${autoFed} Tiere gefüttert.`);
+
+  // Hunger
   const hungry = {};
-  const starved = [];
-  for (const a of order) {
-    const def = CONFIG.species[a.sp];
-    let ate = def.eatsStale ? eatStale(s, d) : false;
-    if (!ate) ate = eatFresh(s, a.sp, d);
-    a.fed = ate;
-    if (ate) { a.unfed = 0; continue; }
+  const dead = [];
+  for (const a of s.animals) {
+    a.fedLast = a.fedToday;
+    if (a.fedToday) { a.unfed = 0; continue; }
     a.unfed++;
-    if (a.unfed >= CONFIG.starveAfterDays) starved.push(a);
+    if (a.unfed >= CONFIG.starveAfterDays) dead.push(a);
     else hungry[a.sp] = (hungry[a.sp] || 0) + 1;
   }
-  if (starved.length) {
-    s.animals = s.animals.filter((a) => !starved.includes(a));
-    const names = starved.slice(0, 3).map((a) => a.name).join(', ');
-    L('💀', `${starved.length} ${starved.length === 1 ? 'Tier ist' : 'Tiere sind'} verhungert (${names}${starved.length > 3 ? ' …' : ''}). Sie hatten 2 Nächte nichts zu fressen.`);
-  }
   for (const [sp, n] of Object.entries(hungry)) {
-    const def = CONFIG.species[sp];
-    L('😟', `${n} ${n === 1 ? def.name : def.plural} hatten nichts zu fressen. Kauf schnell ${CONFIG.foods[def.food].name}!`);
+    L(CONFIG.species[sp].icon, `😟×${n}`, `${n} ${CONFIG.species[sp].plural} wurden nicht gefüttert. Noch eine Nacht ohne Futter, und sie verhungern!`, { bad: true });
   }
-  // Altes Futter verrottet irgendwann ganz.
-  let staleLying = false;
-  for (const sp of Object.keys(s.troughs)) {
-    s.troughs[sp] = s.troughs[sp].filter((e) => e.n > 0 && d - e.day <= CONFIG.rotAwayDays);
-    if (sp !== 'pig' && s.troughs[sp].some((e) => !isFreshAt(e, d + 1))) staleLying = true;
+  if (dead.length) {
+    L('💀', `×${dead.length}`, `${dead.length} Tiere sind verhungert (${dead.slice(0, 3).map((a) => a.name).join(', ')}${dead.length > 3 ? ' …' : ''}).`, { bad: true });
   }
-  if (staleLying) L('🤢', 'Altes Futter liegt herum. Das fressen nur noch die Schweine.');
 
-  // ---------------- NACHT: Fuchs ----------------
+  // Zu wenig Platz -> krank
+  const sickDead = [];
+  let newSick = 0, healed = 0;
+  for (const sp of Object.keys(CONFIG.species)) {
+    const crowded = spaceUsed(s, sp) > capacity(s, sp);
+    for (const a of animalsOf(s, sp)) {
+      if (dead.includes(a)) continue;
+      if (!crowded) { if (a.sick) { a.sick = 0; healed++; } continue; }
+      if (a.sick) { a.sick++; if (a.sick > CONFIG.sickness.dieAfterNights) sickDead.push(a); }
+      else if (chance(CONFIG.sickness.chancePerNight)) { a.sick = 1; newSick++; }
+    }
+  }
+  if (newSick) L('🤒', `×${newSick}`, `Zu eng! ${newSick} Tiere sind krank geworden. Vergrössere das Gehege oder verkaufe Tiere.`, { bad: true });
+  if (sickDead.length) L('💀', `🤒×${sickDead.length}`, `${sickDead.length} kranke Tiere sind gestorben, weil es zu eng war.`, { bad: true });
+  if (healed) L('💚', `×${healed}`, `${healed} Tiere sind wieder gesund, weil sie genug Platz haben.`);
+  s.animals = s.animals.filter((a) => !dead.includes(a) && !sickDead.includes(a));
+
+  // Vorrat verrottet
+  for (const sp of Object.keys(s.stock)) {
+    s.stock[sp] = s.stock[sp].filter((e) => e.n > 0 && d - e.day <= CONFIG.rotAwayDays);
+  }
+
+  // Fuchs
   const fx = CONFIG.fox;
   const prey = s.animals.filter((a) => fx.targets.includes(a.sp) && !a.preg);
   const foxP = fx.chance * (s.buildings.fence ? fx.fenceFactor : 1);
@@ -85,54 +106,74 @@ function advanceDay(s) {
     const victim = pick(prey);
     s.animals = s.animals.filter((a) => a !== victim);
     s.pending.fox = { animal: victim, area: victim.sp };
-    L('🦊', `Der Fuchs war da und hat ${victim.name} geschnappt! Schnell, tippe auf den Fuchs, vielleicht erwischst du ihn noch!`);
+    L('fox', '', `Der Fuchs hat ${victim.name} geschnappt! Tippe schnell auf den Fuchs!`, { sub: victim.sp, bad: true, big: true });
   }
 
-  // ---------------- NACHT: Diebe ----------------
+  // Diebe
   const th = CONFIG.thieves;
   if (d >= th.fromDay && !s.thievesJailed && s.money >= th.minMoney && chance(th.chance)) {
-    const stolen = Math.ceil(s.money * th.stealFraction);
+    const stolen = Math.floor(s.money * th.stealFraction);
     s.money -= stolen;
     const nCoins = Math.min(th.maxCoins, Math.max(1, stolen - 1));
     s.pending.coins.push(...makeCoinTrail(s, nCoins));
     s.pending.hideout = { loot: (s.pending.hideout ? s.pending.hideout.loot : 0) + (stolen - nCoins) };
-    L('🦹', `Diebe haben ${stolen} Batzen geklaut! Auf der Flucht haben sie Münzen verloren. Folge der Spur bis zum Versteck!`);
+    L('robber', `−${fmtB(stolen)} B`, `Diebe haben ${fmtB(stolen)} B geklaut! Folge der Münzspur bis zum Versteck im Wald!`, { bad: true, big: true });
   }
 
-  // ---------------- MORGEN: Wachsen ----------------
+  // ================= MORGEN =================
+
+  // Wachsen
   const grown = {};
   for (const a of s.animals) {
+    a.fedToday = false;
     a.age++;
-    if (a.age === CONFIG.growDays) grown[a.sp] = (grown[a.sp] || 0) + 1;
+    if (a.age === a.grow) grown[a.sp] = (grown[a.sp] || 0) + 1;
   }
   for (const [sp, n] of Object.entries(grown)) {
-    const def = CONFIG.species[sp];
-    L('📏', `${n} ${n === 1 ? def.labels.baby + ' ist' : def.plural + ' sind'} jetzt erwachsen.`);
+    L(CONFIG.species[sp].icon, `⬆️×${n}`, `${n} ${CONFIG.species[sp].plural} sind jetzt erwachsen.`);
   }
 
-  // ---------------- MORGEN: Geburten ----------------
+  // Geburten (Start-Mütter)
   for (const mom of [...s.animals]) {
     if (!mom.preg) continue;
     const def = CONFIG.species[mom.sp];
     if (mom.preg.due !== undefined && d >= mom.preg.due) {
-      const n = Math.min(mom.preg.count, CONFIG.maxAnimalsPerSpecies - animalsOf(s, mom.sp).length);
-      for (let i = 0; i < n; i++) s.animals.push(makeAnimal(s, mom.sp));
+      const n = birth(s, mom.sp, mom.preg.count);
       mom.preg = null;
-      const extra = mom.sp === 'gp' ? ' Sie sind winzig, nur etwa 5 mm gross, und haben ganz verschiedene Fellfarben.' : '';
-      L('🍼', `${mom.name} hat ${n} ${def.labels.baby}${n === 1 ? '' : 's'} bekommen!${extra}`, true);
+      const extra = mom.sp === 'gp' ? ' Winzig, nur etwa 5 mm gross, in ganz verschiedenen Fellfarben.' : '';
+      L(def.babyIcon, `×${n}`, `${mom.name} hat ${n} ${def.labels.baby}s bekommen!${extra}`, { big: true });
     } else if (mom.preg.from !== undefined && d >= mom.preg.from) {
-      if (mom.fed) {
-        s.animals.push(makeAnimal(s, mom.sp));
+      if (mom.fedLast) {
+        birth(s, mom.sp, 1);
         mom.preg.remaining--;
-        L('🍼', `${mom.name} hat ein ${def.labels.baby} bekommen!${mom.preg.remaining ? ` Noch ${mom.preg.remaining} kommen.` : ''}`, true);
+        L(def.babyIcon, '×1', `${mom.name} hat ein ${def.labels.baby} bekommen!${mom.preg.remaining ? ` Noch ${mom.preg.remaining} kommen.` : ''}`, { big: true });
         if (mom.preg.remaining <= 0) mom.preg = null;
       } else {
-        L('😟', `${mom.name} hatte zu wenig Futter. Heute gab es kein ${def.labels.baby}.`);
+        L(def.babyIcon, '❌', `${mom.name} hatte zu wenig Futter. Heute gab es kein ${def.labels.baby}.`, { bad: true });
       }
     }
   }
 
-  // ---------------- MORGEN: Eier schlüpfen ----------------
+  // Meerschweinchen vermehren sich jeden 2. Tag
+  for (const [sp, def] of Object.entries(CONFIG.species)) {
+    if (!def.breed || d % def.breed.everyDays !== 0) continue;
+    const list = animalsOf(s, sp);
+    if (!list.some((a) => a.sex === 'm' && isAdult(a) && !a.sick)) continue;
+    // Nur so viele Babys, wie Platz im Gehege ist (ein Baby braucht halb so viel Platz).
+    let room = Math.floor((capacity(s, sp) - spaceUsed(s, sp)) * 2);
+    let born = 0;
+    for (const f of list) {
+      if (room <= 0) break;
+      if (f.sex !== 'f' || !isAdult(f) || f.sick || f.preg || !f.fedLast) continue;
+      const n = birth(s, sp, Math.min(room, rand(...def.breed.litter)));
+      born += n;
+      room -= n;
+    }
+    if (born) L(def.babyIcon, `×${born}`, `${born} ${def.plural}-Babys sind geboren!`, { big: true });
+    else if (room <= 0) L(def.babyIcon, '🏠❌', `Kein Platz für Babys! Vergrössere das Gehege oder verkaufe Tiere.`);
+  }
+
+  // Eier schlüpfen (nur mit Hahn)
   const hasRooster = s.animals.some((a) => a.sp === 'chicken' && a.sex === 'm' && isAdult(a));
   let hatched = 0;
   s.eggs = s.eggs.filter((egg) => {
@@ -142,68 +183,60 @@ function advanceDay(s) {
     hatched++;
     return false;
   });
-  if (hatched) L('🐣', `${hatched} Küken ${hatched === 1 ? 'ist' : 'sind'} geschlüpft!`, true);
+  if (hatched) L('chick', `×${hatched}`, `${hatched} Küken sind geschlüpft!`, { big: true });
 
-  // ---------------- MORGEN: Eier legen ----------------
+  // Eier legen
   let laid = 0;
   for (const hen of s.animals) {
-    if (hen.sp !== 'chicken' || hen.sex !== 'f' || !isAdult(hen) || !hen.fed) continue;
+    if (hen.sp !== 'chicken' || hen.sex !== 'f' || !isAdult(hen) || !hen.fedLast || hen.sick) continue;
     const n = rand(...CONFIG.eggsPerHen);
     for (let i = 0; i < n; i++) s.eggs.push(makeEgg(s, d + 1));
     laid += n;
   }
-  if (laid) L('🥚', `Die Hennen haben ${laid} Eier gelegt. Du kannst sie verkaufen oder morgen schlüpfen lassen.`);
+  if (laid) L('egg', `×${laid}`, `Die Hennen haben ${laid} Eier gelegt. Verkaufen oder morgen schlüpfen lassen.`);
 
-  // ---------------- MORGEN: Milch ----------------
+  // Milch
   let milk = 0;
   for (const cow of s.animals) {
-    if (cow.sp === 'cow' && cow.sex === 'f' && isAdult(cow) && cow.fed) milk += s.buildings.milker ? 2 : 1;
+    if (cow.sp === 'cow' && cow.sex === 'f' && isAdult(cow) && cow.fedLast && !cow.sick) milk += s.buildings.milker ? 2 : 1;
   }
-  if (milk) { s.milk += milk; L('🥛', `Die Kühe haben ${milk} Kannen Milch gegeben.`); }
+  if (milk) { s.milk += milk; L('milk', `×${milk}`, `Die Kühe haben ${milk} Kannen Milch gegeben.`); }
 
-  // ---------------- MORGEN: Karottenbeet & Einnahmen ----------------
-  if (s.buildings.carrotBed) {
-    const n = 3 * s.buildings.carrotBed;
-    addFood(s, 'gp', n);
-    L('🥕', `Im Karottenbeet sind ${n} Möhren gewachsen.`);
+  // Felder & Beete
+  for (const [k, b] of Object.entries(CONFIG.buildings)) {
+    if (!b.yields || !s.buildings[k]) continue;
+    const n = b.yields.n * s.buildings[k];
+    const target = Object.keys(CONFIG.species).find((sp) => CONFIG.species[sp].food === b.yields.food);
+    addFood(s, target, n);
+    L(b.yields.food === 'carrot' ? 'carrot' : 'grain', `+${n}`, `${b.name}: ${n} ${CONFIG.foods[b.yields.food].name} geerntet.`);
   }
+
+  // Einnahmen
   const income = dailyIncome(s);
-  if (income) { s.money += income; L('🪙', `Restaurant und Hotel haben ${income} Batzen verdient.`); }
+  if (income) { s.money += income; L('coin', `+${income} B`, `Restaurant und Hotel haben ${income} B verdient.`); }
 
-  // ---------------- MORGEN: Marktpreise ----------------
-  const defs = priceDefs();
-  for (const [k, p] of Object.entries(defs)) {
+  // Marktpreise
+  for (const [k, p] of Object.entries(priceDefs())) {
     s.prevPrices[k] = s.prices[k];
     s.prices[k] = clamp(s.prices[k] + pick([-1, 0, 0, 1]), p.min, p.max);
   }
 
-  // ---------------- Level geschafft? ----------------
   checkLevelUp(s, L);
 
-  if (!log.length) L('😴', 'Eine ruhige Nacht. Alles ist friedlich.');
+  if (!log.length) L('😴', '', 'Eine ruhige Nacht. Alles ist friedlich.');
   return { day: d, log };
 }
 
-function eatFresh(s, sp, d) {
-  for (const e of s.troughs[sp]) {
-    if (e.n > 0 && isFreshAt(e, d)) { e.n--; return true; }
-  }
-  return false;
-}
-
-function eatStale(s, d) {
-  for (const sp of Object.keys(s.troughs)) {
-    for (const e of s.troughs[sp]) {
-      if (e.n > 0 && !isFreshAt(e, d)) { e.n--; return true; }
-    }
-  }
-  return false;
+/** n Babys gebären (begrenzt durch maxAnimalsPerSpecies). Gibt die tatsächliche Anzahl zurück. */
+function birth(s, sp, n) {
+  n = Math.max(0, Math.min(n, CONFIG.maxAnimalsPerSpecies - animalsOf(s, sp).length));
+  for (let i = 0; i < n; i++) s.animals.push(makeAnimal(s, sp));
+  return n;
 }
 
 function makeCoinTrail(s, n) {
-  const f = CONFIG.areas.forest;
   const from = CONFIG.house;
-  const to = { x: f.x + f.w * 0.72, y: f.y + f.h * 0.62 };
+  const to = hideoutPos();
   const coins = [];
   for (let i = 0; i < n; i++) {
     const t = 0.12 + (0.72 * i) / Math.max(1, n - 1);
@@ -223,21 +256,33 @@ function checkLevelUp(s, L) {
   if (n < lv.goal.adults) return;
   s.level++;
   startLevel(s, s.level);
-  const next = CONFIG.levels[s.level];
-  L('🎉', `LEVEL ${s.level}! Der ${lv.next} ist jetzt offen. Neue Tiere: ${next.title}!`, true);
-  playSound('levelup');
+  const nextArea = Object.values(CONFIG.areas).find((a) => a.level === s.level);
+  L('⭐', `Level ${s.level}`, `Geschafft! ${nextArea ? nextArea.name + ' ist jetzt offen.' : ''}`, { big: true, levelUp: true });
 }
 
 // =============================================================
-//  Aktionen der Spielenden. Rückgabe: { ok, msg }
+//  Aktionen der Spielenden. Rückgabe: { ok, msg, sound }
 // =============================================================
+
+function actFeed(s, id) {
+  const a = s.animals.find((x) => x.id === id);
+  if (!a) return { ok: false };
+  if (a.fedToday) return { ok: false, msg: '😋', quiet: true };
+  if (!takeFood(s, a)) {
+    const food = CONFIG.foods[CONFIG.species[a.sp].food];
+    return { ok: false, msg: `${icon(food.icon)} 0!`, noFood: true };
+  }
+  a.fedToday = true;
+  return { ok: true, sound: 'eat', fed: a };
+}
 
 function actBuyFood(s, sp) {
   const food = CONFIG.foods[CONFIG.species[sp].food];
-  if (s.money < 1) return { ok: false, msg: 'Du hast keine Batzen mehr. Verkaufe etwas!' };
+  if (!food.buyable) return { ok: false, msg: `${icon(food.icon)} → ${icon('wheatField')}` };
+  if (s.money < 1) return { ok: false, msg: `${icon('coin')} 0!` };
   s.money -= 1;
   addFood(s, sp, food.perBuy);
-  return { ok: true, msg: `+${food.perBuy} ${food.name}`, sound: 'buy' };
+  return { ok: true, msg: `${icon(food.icon)} +${food.perBuy}`, sound: 'buy' };
 }
 
 function canSellSpecies(s, sp) {
@@ -246,69 +291,70 @@ function canSellSpecies(s, sp) {
 
 function actSellAnimal(s, id) {
   const a = s.animals.find((x) => x.id === id);
-  if (!a) return { ok: false, msg: 'Dieses Tier gibt es nicht mehr.' };
+  if (!a) return { ok: false };
   const def = CONFIG.species[a.sp];
-  if (!canSellSpecies(s, a.sp)) return { ok: false, msg: `Du musst mindestens ${def.minKeep} ${def.plural} behalten.` };
-  if (a.preg) return { ok: false, msg: `${a.name} bekommt bald Babys. Die verkaufen wir nicht!` };
+  if (!canSellSpecies(s, a.sp)) return { ok: false, msg: `${icon(def.icon)} min. ${def.minKeep}` };
+  if (a.preg) return { ok: false, msg: '💗🍼' };
   const price = animalPrice(s, a);
   s.animals = s.animals.filter((x) => x !== a);
   s.money += price;
-  return { ok: true, msg: `${a.name} verkauft: +${price} Batzen`, sound: 'sell' };
+  return { ok: true, msg: `${icon('coin')} +${fmtB(price)} B`, sound: 'sell' };
 }
 
-/** Passendes Tier zum Verkaufen aussuchen (keine Mütter, nicht den letzten Hahn). */
+/** Passendes Tier zum Verkaufen aussuchen (keine Mütter, nicht den letzten Hahn, Kranke zuerst). */
 function pickForSale(s, sp, adult) {
-  const list = animalsOf(s, sp).filter((a) => isAdult(a) === adult && !a.preg);
+  const list = animalsOf(s, sp).filter((a) => isAdult(a) === adult && !a.preg)
+    .sort((a, b) => b.sick - a.sick);
   if (sp === 'chicken' && adult) {
     const roosters = list.filter((a) => a.sex === 'm');
-    const hens = list.filter((a) => a.sex === 'f');
-    if (roosters.length > 1) return roosters[0];
-    if (hens.length) return hens[0];
+    if (roosters.length <= 1) return list.find((a) => a.sex === 'f') || null;
   }
   return list[0] || null;
 }
 
 function actSellOne(s, sp, adult) {
   const a = pickForSale(s, sp, adult);
-  if (!a) return { ok: false, msg: 'Kein passendes Tier zum Verkaufen.' };
+  if (!a) return { ok: false };
   return actSellAnimal(s, a.id);
 }
 
 function actSellEggs(s, all) {
-  if (!s.eggs.length) return { ok: false, msg: 'Keine Eier da.' };
+  if (!s.eggs.length) return { ok: false };
   const n = all ? s.eggs.length : 1;
-  const price = productPrice(s, 'egg');
+  const sum = n * productPrice(s, 'egg');
   s.eggs.splice(s.eggs.length - n, n);
-  s.money += n * price;
-  return { ok: true, msg: `${n} ${n === 1 ? 'Ei' : 'Eier'} verkauft: +${n * price} Batzen`, sound: 'sell' };
+  s.money += sum;
+  return { ok: true, msg: `${icon('egg')}×${n} → ${icon('coin')} +${fmtB(sum)} B`, sound: 'sell' };
 }
 
 function actSellMilk(s, all) {
-  if (!s.milk) return { ok: false, msg: 'Keine Milch da.' };
+  if (!s.milk) return { ok: false };
   const n = all ? s.milk : 1;
-  const price = productPrice(s, 'milk');
+  const sum = n * productPrice(s, 'milk');
   s.milk -= n;
-  s.money += n * price;
-  return { ok: true, msg: `${n} Kanne${n === 1 ? '' : 'n'} Milch verkauft: +${n * price} Batzen`, sound: 'sell' };
+  s.money += sum;
+  return { ok: true, msg: `${icon('milk')}×${n} → ${icon('coin')} +${fmtB(sum)} B`, sound: 'sell' };
 }
 
 function buildingStatus(s, key) {
   const b = CONFIG.buildings[key];
   const owned = s.buildings[key] || 0;
-  if (s.level < b.level) return { can: false, why: `ab Level ${b.level}` };
-  if (owned >= b.max) return { can: false, why: 'gekauft ✅' };
+  if (s.level < b.level) return { can: false, why: `⭐ Level ${b.level}` };
+  if (owned >= b.max) return { can: false, why: '✅' };
   if (b.needs && !s.buildings[b.needs]) return { can: false, why: `braucht ${CONFIG.buildings[b.needs].name}` };
-  if (s.money < b.cost) return { can: false, why: 'zu wenig Batzen' };
+  if (s.money < b.cost) return { can: false, why: `${b.cost} B nötig` };
   return { can: true, why: '' };
 }
 
 function actBuild(s, key) {
   const b = CONFIG.buildings[key];
   const st = buildingStatus(s, key);
-  if (!st.can) return { ok: false, msg: `${b.name}: ${st.why}` };
+  if (!st.can) return { ok: false, msg: `${icon(buildingIcon(key))} ${st.why}` };
   s.money -= b.cost;
   s.buildings[key] = (s.buildings[key] || 0) + 1;
-  return { ok: true, msg: `${b.name} gekauft!`, sound: 'buy' };
+  // Nach einer Erweiterung haben die Tiere mehr Platz: neu verteilen
+  if (b.expand) for (const a of animalsOf(s, b.area)) Object.assign(a, randomInside(b.area));
+  return { ok: true, msg: `${icon(buildingIcon(key))} ✅`, sound: 'buy' };
 }
 
 function actCollectCoin(s, id) {
@@ -316,18 +362,18 @@ function actCollectCoin(s, id) {
   s.pending.coins = s.pending.coins.filter((c) => c.id !== id);
   if (s.pending.coins.length === before) return { ok: false };
   s.money += 1;
-  return { ok: true, msg: s.pending.coins.length ? '+1 Batzen! Weiter der Spur nach …' : '+1 Batzen! Die Spur führt in den Wald …', sound: 'coin' };
+  return { ok: true, msg: `${icon('coin')} +1 B${s.pending.coins.length ? '' : ` → ${icon('tree')}`}`, sound: 'coin' };
 }
 
 function actSearchHideout(s) {
   const h = s.pending.hideout;
-  if (!h) return { ok: false, msg: 'Hier ist niemand.' };
-  if (s.pending.coins.length) return { ok: false, msg: 'Folge zuerst der Münzspur!' };
+  if (!h) return { ok: false };
+  if (s.pending.coins.length) return { ok: false, msg: `${icon('coin')}×${s.pending.coins.length} …` };
   s.money += h.loot;
   s.pending.hideout = null;
   if (s.buildings.jail) {
     s.thievesJailed = true;
-    return { ok: true, msg: `Versteck gefunden! +${h.loot} Batzen. Die Räuber sitzen jetzt im Gefängnis! 👮`, sound: 'caught' };
+    return { ok: true, msg: `${icon('coin')} +${fmtB(h.loot)} B · ${icon('robber')} → ${icon('jail')}`, sound: 'caught' };
   }
-  return { ok: true, msg: `Versteck gefunden! +${h.loot} Batzen zurück. Die Räuber sind abgehauen … Ein Gefängnis wäre gut!`, sound: 'coin' };
+  return { ok: true, msg: `${icon('coin')} +${fmtB(h.loot)} B · ${icon('robber')}💨 (${icon('jail')}?)`, sound: 'coin' };
 }

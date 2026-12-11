@@ -3,10 +3,20 @@ Bauernhof-Game für Kinder mit vielfältigen Entwicklungsmöglichkeiten. Läuft 
 
 ## Spielen / Testen
 - **Lokal:** `index.html` im Browser öffnen (Doppelklick genügt) oder `python3 -m http.server` und dann http://localhost:8000.
-- **Testmodus** (standardmässig an): Jedes Neuladen der Seite = neuer Tag. Dazu gibt es einen Button „☀️ Nächster Tag“.
-  Ein- und ausschalten lässt er sich über ⚙️ oder in der Adresse mit `?test=1` / `?test=0`.
+- **Testmodus** (standardmässig an): Jedes Neuladen der Seite = neuer Tag. Unter 🧰 (Übersicht) gibt es zusätzlich ☀️ für den nächsten Tag.
+  Ein- und ausschalten über ⚙️ oder in der Adresse mit `?test=1` / `?test=0`.
 - **Echter Modus:** Jeden Morgen ab 6 Uhr beginnt ein neuer Tag. Verpasste Tage werden nachgerechnet (höchstens 7).
-- Der Spielstand liegt im `localStorage` des Browsers. „🗑️ Neues Spiel“ (unter ⚙️) setzt ihn zurück.
+- **Entwickler-Parameter:** `?skip=12` spult 12 Tage vor (füttert automatisch), `?zoom=gp` öffnet einen Bereich
+  (dazu `&menu` / `&select`), `?quiet` unterdrückt Dialoge. Beispiel: `index.html?skip=12&zoom=chicken&quiet&menu`
+- Der Spielstand liegt im `localStorage` des Browsers. 🗑️ unter ⚙️ setzt ihn zurück.
+
+## Bedienung
+- Tippe auf einen Bereich, um hineinzuzoomen. ⬅️ (oder Esc) zoomt wieder heraus.
+- **Füttern:** Hungrige Tiere zeigen eine Futter-Blase. Tippe ein Tier an, dann frisst es 1 Portion aus dem Vorrat (📦).
+- Mit **← / →** (oder ◀ ▶ auf der Tier-Karte) blätterst du durch die Tiere einer Sorte, mit **Leertaste** fütterst du.
+- **📦 antippen** kauft Futter, **🥚 / 🥛 antippen** verkauft ein Ei bzw. eine Milch, ein **gestricheltes Feld** antippen kauft ein Beet bzw. Feld.
+- **🧰** unten links: Kaufen, Verkaufen und Bauen. Das Menü ist normalerweise eingeklappt.
+- Erklärungen gibt es als Tooltip: mit der Maus drüberfahren oder auf dem Touchscreen lange drücken.
 
 ## Deployment (GitHub Pages)
 Settings → Pages → *Deploy from a branch* → `main` / `/ (root)`. Fertig, denn es werden nur statische Dateien gebraucht.
@@ -25,28 +35,20 @@ Settings → Pages → *Deploy from a branch* → `main` / `/ (root)`. Fertig, d
 Siehe [assets/img/README.md](assets/img/README.md) und [assets/audio/README.md](assets/audio/README.md).
 Kurz: Datei ablegen und den Pfad in `js/assets.js` eintragen. Solange dort `null` steht, wird ein Emoji-Platzhalter gezeichnet.
 
-## Umgesetzte Mechanik (Entwurf)
-- **Level 1 Meerschweinchen:** Mama mit 10–20 Ungeborenen und 10 Möhren. Die Babys kommen an Tag 1 (winzig, verschiedene Fellfarben).
-  Jedes Tier frisst 1 Futter pro Nacht. Verkaufen geht erst, wenn man mehr als 10 hat. Ziel: 10 erwachsene → Level 2.
-- **Level 2 Hühner:** Hahn, Henne, Schale Futter (10 Körner) und 3–10 Eier, die am nächsten Tag schlüpfen. Küken sind nach 2 Tagen erwachsen.
-  Gefütterte Hennen legen 3–4 Eier pro Tag. Eier verkaufen oder schlüpfen lassen (dafür braucht es einen Hahn). Ziel: 10 erwachsene → Level 3.
-- **Level 3 Kühe:** schwangere Kuh. Ist sie gefüttert, bekommt sie 4 Tage lang jeden Tag ein Kalb. Milch, Melkmaschine,
-  Hofladen, Restaurant, Hotel, Pool und Spielplatz (Beliebtheit → tägliche Einnahmen).
-- **Level 4 Schweine:** schwangere Sau, Ferkel an Tag 2 (5–10). Schweine fressen auch gammeliges Futter der anderen Tiere. Dazu kommt die Schlammsuhle.
-- **Überall:** 2 Nächte ohne Futter → das Tier verhungert. Futter wird nach 3 Nächten gammelig (nur Schweine fressen es noch).
-  Die Marktpreise für erwachsene Tiere, Eier und Milch schwanken täglich. Futter und Dinge kosten 1 Batzen, Häuser 2.
-- **Fuchs:** holt nachts ein Meerschweinchen oder Huhn. Am Morgen rennt er durchs Gehege. Wer ihn antippt, bekommt das Tier zurück.
-  Ein Zaun halbiert die Wahrscheinlichkeit.
-- **Diebe:** klauen nachts die Hälfte der Batzen und verlieren Münzen auf dem Weg zum Versteck im Wald. Man sammelt die Spur ein und tippt dann auf das Versteck.
-  Mit Gefängnis sind die Räuber danach für immer weg.
+## Mechanik (Stand Iteration 2)
+- **Währung:** B (Batzen). Futter und Dinge kosten 1 B, Häuser 2 B. Ein Ei bringt 0.5 B.
+- **Füttern von Hand:** Jedes Tier braucht 1 Portion pro Tag. Wer 2 Nächte nichts bekommt, verhungert.
+  Ein **Futterautomat** (ab dem Level nach der jeweiligen Tierart) füttert nachts die Vergessenen.
+- **Vorrat:** Futter wird nach 3 Tagen gammelig, das fressen nur noch die Schweine (von allen Vorräten).
+- **Platz:** Jedes Gehege hat Platz (Babys zählen halb). Ist es zu eng, werden Tiere krank 🤒. Krank heisst: kein Nachwuchs,
+  keine Eier, keine Milch, und nach 3 Nächten stirbt das Tier. Mehr Platz gibt es durch Erweiterungen (das Gehege wird sichtbar grösser)
+  und bei den Meerschweinchen durch Häuschen und Ställe.
+- **Level 1 Meerschweinchen:** Mama mit 10–20 Babys an Tag 1. Die Jungen sind nach 2–3 Tagen erwachsen.
+  Alle 2 Tage vermehren sich die Meerschweinchen (1–3 Junge pro Weibchen, nur wenn ein Männchen da ist und Platz frei ist).
+  Dazu gibt es Karottenbeete (+3 Möhren pro Tag) und einen Fuchs-Zaun, der ums Gehege gezeichnet wird. Ziel: 10 erwachsene.
+- **Level 2 Hühner:** Körner gibt es nur vom Weizenfeld nebenan (1 B, +5 pro Tag). Gefütterte Hennen legen 3–4 Eier, Eier schlüpfen mit Hahn. Ziel: 10 erwachsene.
+- **Level 3 Kühe** und **Level 4 Schweine** sind wie in Iteration 1, ergänzt um Erweiterung und Futterautomat.
+- **Fuchs und Diebe** sind wie in Iteration 1. Sitzen die Räuber im Gefängnis, schauen sie durchs vergitterte Fenster.
 
 ## Annahmen & offene Fragen
-Wo die Beschreibung offen war, habe ich Folgendes angenommen. Alles lässt sich in `js/config.js` ändern.
-1. **„10 Meerschweine“ für Level 2** = 10 *erwachsene*. Sonst wäre das Ziel schon am ersten Tag erreicht.
-2. **„10 Tiere müssen behalten werden“** gilt bei den Meerschweinchen. Bei Hühnern sind es 2, bei Kühen und Schweinen 1.
-3. **Ziel für Level 4** ist in der Beschreibung offen. Aktuell: 5 erwachsene Kühe.
-4. **Verhungern** gilt ab Level 1, nicht erst ab Level 3, damit „Futter reicht nicht → verkaufen“ eine Folge hat.
-5. **Futterpakete:** 1 Batzen = 5 Möhren/Körner/Schweinefutter bzw. 3 Heu. Sonst ist Level 1 kaum zu schaffen.
-6. **Erwachsene Tiere werden nicht wieder trächtig.** Nachwuchs gibt es nur über die Start-Mütter und die Eier.
-7. **Balancing:** Ab dem Hühner-Level steigt das Geld sehr schnell (3–4 Eier pro Henne und Tag à 1 Batzen).
-   Mögliche Lösungen: Eier nur schachtelweise verkaufen, weniger Eier oder Futterkosten pro Huhn erhöhen.
+Siehe [DEVLOG.md](DEVLOG.md).

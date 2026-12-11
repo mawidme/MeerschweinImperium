@@ -1,0 +1,19 @@
+- 1 Batzen = 1 B
+- Level 1
+  - Für die MS können Ställe und kleine Häuschen gekauft/gebaut werden.
+  - Der Fuchs-Schutzzaun soll um den ganzen MS-Bereich gezeichnet werden.
+  - Die gekauften Karotten-Beete werden in die Landschaft gesetzt/gezeichnet.
+  - Die MS vermehren sich jeden 2. Tag. Junge sind nach 2-3 Tagen erwachsen.
+- Level 2
+  - Die Hühner fressen Körner. Diese können auf dem Weizenfeld nebenan angebaut werden, kostet 1 B.
+  - Pro verkauftes Hühnerei erhält man 0.5 B
+- Steuerung
+  - Die Tiere müssen per Touch/Maus gefüttert werden. Über Pfeiltasten nach dem Antippen eines Tieres kann man durch die anderen Individuen dieser Tiersorte hindurch blättern.
+- Mechanik
+  - Man sieht die Räuber im Gefängnis, sie schauen aus dem Fenster zwischen den Gitterstäben hindurch.
+  - Die Tiere werden krank, wenn sie zu wenig Platz haben. Die Erweiterung des Geheges muss gekauft werden.
+- Oberfläche
+  - Wenig Text, die Regeln/Infos werden v.a. grafisch veranschaulicht, mit Texten als tooltip.
+  - Das Menü ist normalerweise eingeklappt und nimmt so nicht viel Platz weg. So kann möglichst viel vom ausgewählten Tierbereich visuell dargestellt werden.
+  - Die Tierbereiche sind zufällig geformt, wie auf einem echten Bauernhof und sind nicht streng geometrisch angeordnet.
+  - Die einzelnen Bereiche sind von Deko-Elementen umgeben, passend zur Tiersorte.

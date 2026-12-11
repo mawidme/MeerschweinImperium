@@ -11,14 +11,21 @@
 // =============================================================
 
 const IMAGES = {
+  // Tiere
   gp: null, gp_baby: null,
   chicken: null, rooster: null, chick: null, egg: null,
   cow: null, calf: null, milk: null,
   pig: null, piglet: null,
-  fox: null, coin: null, hideout: null, house: null, tree: null,
-  carrot: null, grain: null, hay: null, pigfeed: null, stale: null,
-  carrotBed: null, fence: null, jail: null, milker: null, shop: null,
-  restaurant: null, hotel: null, pool: null, playground: null, mudbath: null,
+  fox: null, robber: null,
+  // Futter & Dinge
+  carrot: null, grain: null, hay: null, pigfeed: null, stale: null, crate: null, basket: null,
+  coin: null, hideout: null, house: null,
+  // Gebäude & Hilfsmittel
+  gpHouse: null, gpStall: null, expand: null, fence: null, carrotBed: null, wheatField: null, feeder: null,
+  milker: null, mudbath: null, jail: null, shop: null, restaurant: null, hotel: null, pool: null, playground: null,
+  // Deko
+  village: null, tree: null, bush: null, oak: null, mushroom: null, rock: null, flower: null, dandelion: null,
+  sunflower: null, haybale: null, apple: null, corn: null, puddle: null, well: null, house2: null, house3: null,
 };
 
 const EMOJI = {
@@ -26,20 +33,31 @@ const EMOJI = {
   chicken: '🐔', rooster: '🐓', chick: '🐣', egg: '🥚',
   cow: '🐄', calf: '🐮', milk: '🥛',
   pig: '🐖', piglet: '🐷',
-  fox: '🦊', coin: '🪙', hideout: '⛺', house: '🏠', tree: '🌲',
-  carrot: '🥕', grain: '🌾', hay: '🌿', pigfeed: '🥣', stale: '🤢',
-  carrotBed: '🌱', fence: '🚧', jail: '🏛️', milker: '⚙️', shop: '🏪',
-  restaurant: '🍽️', hotel: '🏨', pool: '🏊', playground: '🛝', mudbath: '🟫',
+  fox: '🦊', robber: '🦹',
+  carrot: '🥕', grain: '🌾', hay: '🌿', pigfeed: '🥣', stale: '🤢', crate: '📦', basket: '🧺',
+  coin: '🪙', hideout: '⛺', house: '🏠',
+  gpHouse: '🛖', gpStall: '🏚️', expand: '↔️', fence: '🚧', carrotBed: '🥕', wheatField: '🌾', feeder: '⏲️',
+  milker: '⚙️', mudbath: '🟤', jail: '🏛️', shop: '🏪', restaurant: '🍽️', hotel: '🏨', pool: '🏊', playground: '🛝',
+  village: '🏘️', tree: '🌲', bush: '🌳', oak: '🌳', mushroom: '🍄', rock: '🪨', flower: '🌷', dandelion: '🌼',
+  sunflower: '🌻', haybale: '🌾', apple: '🍎', corn: '🌽', puddle: '🟤', well: '⛲', house2: '🏡', house3: '🏘️',
 };
 
+/** Bild-Schlüssel für ein Gebäude (alle Futterautomaten/Erweiterungen teilen sich ein Bild). */
+function buildingIcon(key) {
+  if (key.startsWith('feeder')) return 'feeder';
+  if (key.startsWith('expand')) return 'expand';
+  return key;
+}
+
 const SOUNDS = {
-  tap: null, coin: null, buy: null, sell: null, error: null,
+  tap: null, eat: null, coin: null, buy: null, sell: null, error: null,
   fox: null, caught: null, levelup: null, morning: null,
 };
 
 // Ersatz-Töne: [Frequenz in Hz, Dauer in Sekunden]
 const SYNTH = {
   tap: [[700, 0.05]],
+  eat: [[520, 0.05], [780, 0.07]],
   coin: [[880, 0.07], [1320, 0.12]],
   buy: [[523, 0.08], [659, 0.1]],
   sell: [[659, 0.08], [523, 0.1]],
