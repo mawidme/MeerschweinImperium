@@ -1,0 +1,15 @@
+- Gebäude
+  - Die Gebäude lassen sich mehrfach kaufen und upgraden, was in jeder Iteration teurer wird.
+  - Es gibt mehr Gebäude u.ä. zur Auswahl: Spielplatz, Skatepark, Supermarkt, Tiermarkt.
+  - Die Gebäude sind animiert mit Leuten/Kindern, je nach Tageszeit. Z.B. Kinder auf der Rutsche, Skater auf der Rampe usw.
+- Die Umgebung ist belebt mit animierten Tieren:
+  - Eichhörnchen in Bäumen
+  - Vögel, Katzen (die Mäuse jagen), Hunde (die Katzen jagen)
+  - Schmetterlinge, Bienen
+- Am Anfang ist es ein Geheimnis, welche Tiersorte als nächste freigeschaltet wird. Daher Symbole neben den lock icons entfernen.
+- Das Entfernen von Text in iteration2 war etwas sehr radikal. Mache jene Variante als "Kleinkind" in den Einstellungen verfügbar. Im Standardmodus sind einzelne erklärende Wörter erlaubt, wie z.B. zum Verkauf von Tieren und Produkten oder zum Kauf von Lebensmitteln.
+- Map touch navigation hinzufügen
+  - Zoom per pinch gesture
+  - Drag an freier Stelle (-> pan links/rechts/...)
+- Bug beheben: Hühnerfutter kann irgendwann plötzlich keines mehr gekauft werden.
+- Preise: Ankauf/Verkauf Preise für Ausgewogenheit neu ausbalancieren, mit 1B als die kleinste Einheit.

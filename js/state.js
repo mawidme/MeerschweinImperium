@@ -7,7 +7,10 @@ const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
 const chance = (p) => Math.random() < p;
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
-/** Batzen schön anzeigen: 3, 2.5 */
+/** Text sicher in HTML einsetzen. */
+const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+
+/** Batzen schön anzeigen */
 const fmtB = (n) => (Math.round(n * 10) / 10).toString();
 
 /** Spieltag als 'YYYY-MM-DD'. Der Tag wechselt erst um CONFIG.dayStartsAtHour Uhr. */
@@ -28,6 +31,18 @@ function loadGame() {
 }
 function deleteGame() { localStorage.removeItem(CONFIG.saveKey); }
 
+/** Ältere Spielstände an die aktuelle Version anpassen. */
+function migrateGame(s) {
+  s.kidMode = !!s.kidMode;
+  s.money = Math.floor(s.money);                // seit Iteration 3 nur ganze Batzen
+  for (const [k, p] of Object.entries(priceDefs())) {
+    s.prices[k] = clamp(Math.round(s.prices[k] ?? p.start), p.min, p.max);
+    s.prevPrices[k] = s.prices[k];
+  }
+  for (const k of Object.keys(s.buildings)) if (!CONFIG.buildings[k]) delete s.buildings[k];
+  return s;
+}
+
 function priceDefs() {
   const defs = {};
   for (const [k, sp] of Object.entries(CONFIG.species)) defs[k] = sp.price;
@@ -44,6 +59,7 @@ function newGame() {
     level: 1,
     lastDate: gameDateStr(),
     testMode: CONFIG.testModeDefault,
+    kidMode: false,           // Kleinkind-Modus: nur Bilder, kein Text
     sound: true,
     nextId: 1,
     animals: [],
@@ -235,23 +251,45 @@ function takeFood(s, a) {
 
 // ---------- Geld & Preise ----------
 
+/** Stufe bzw. Anzahl eines Gebäudes (0 = nicht gebaut). */
+const bLevel = (s, k) => s.buildings[k] || 0;
+
+/** Preis für das nächste Exemplar / die nächste Stufe. */
+function buildingCost(s, k) {
+  const b = CONFIG.buildings[k];
+  return Math.ceil(b.cost * Math.pow(CONFIG.costGrowth, bLevel(s, k)));
+}
+
 function popularity(s) {
   let p = 1;
-  for (const [k, b] of Object.entries(CONFIG.buildings)) if (b.popularity && s.buildings[k]) p += b.popularity;
+  for (const [k, b] of Object.entries(CONFIG.buildings)) if (b.popularity) p += b.popularity * bLevel(s, k);
   return p;
+}
+
+/** Portionen pro Futter-Einkauf (Supermarkt gibt mehr). */
+function foodPerBuy(s, foodKey) {
+  return CONFIG.foods[foodKey].perBuy + CONFIG.buildings.supermarket.foodBonus * bLevel(s, 'supermarket');
 }
 
 function animalPrice(s, a) {
   const def = CONFIG.species[a.sp];
-  if (!isAdult(a)) return def.babyPrice;
-  return s.prices[a.sp] + (a.sp === 'pig' && s.buildings.mudbath ? 1 : 0);
+  const bonus = CONFIG.buildings.animalMarket.sellBonus * bLevel(s, 'animalMarket');
+  if (!isAdult(a)) return def.babyPrice + bonus;
+  return s.prices[a.sp] + bonus + (a.sp === 'pig' ? bLevel(s, 'mudbath') : 0);
 }
 
+/** Kaufpreis für ein erwachsenes Tier auf dem Tiermarkt. */
+function animalBuyPrice(s, sp) {
+  return s.prices[sp] + 1;
+}
+
+/** Preis pro Verkaufseinheit (Eier: pro Schachtel, Milch: pro Kanne). */
 function productPrice(s, key) {
-  return s.prices[key] + (s.buildings.shop ? CONFIG.products[key].shopBonus : 0);
+  return s.prices[key] + CONFIG.buildings.shop.productBonus * bLevel(s, 'shop');
 }
 
 function dailyIncome(s) {
-  const p = popularity(s);
-  return (s.buildings.restaurant ? p : 0) + (s.buildings.hotel ? 2 * p : 0);
+  const half = Math.floor(popularity(s) / 2);
+  const r = bLevel(s, 'restaurant'), h = bLevel(s, 'hotel');
+  return (r ? r + half : 0) + (h ? 2 * h + half : 0);
 }

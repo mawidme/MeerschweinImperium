@@ -36,10 +36,38 @@ Alle Punkte aus `md/iteration2.md` sind umgesetzt. Folgende Punkte sind meine In
 - Die Darstellung von Gefängnis-Fenster, Zaun, gekauften Feldern und Häuschen.
 - Kuh- und Schweine-Ansicht.
 
+## Iteration 3 (12.12.2026): umgesetztes Feedback
+Alle Punkte aus [md/iteration3.md](md/iteration3.md) sind umgesetzt.
+- **Gebäude:** Jedes Gebäude ist entweder `multi` (mehrere Exemplare) oder `upgrade` (Stufen).
+  Der Preis verdoppelt sich mit jedem Kauf (`costGrowth: 2`). Die Effekte wachsen mit der Stufe.
+  Neu sind Supermarkt, Tiermarkt, Skatepark und der Hühnerstall. Der Spielplatz hat jetzt Stufen.
+- **Animiertes Dorf** (`js/scenes.js`): Szenen mit Leuten nach der echten Tageszeit (Morgen, Tag, Abend, Nacht) mit CSS-Animationen.
+  Abends und nachts liegt eine Farbschicht über der Karte, abends brennt in Hotel und Restaurant Licht.
+- **Belebte Umgebung:** Schmetterlinge und Bienen bei Blumen, Eichhörnchen in Bäumen. Vögel fliegen durchs Bild, Katzen jagen Mäuse, Hunde jagen Katzen.
+  Die Jagden laufen immer durch den gerade sichtbaren Ausschnitt. Nachts ist es ruhig.
+- **Geheimnis:** Gesperrte Bereiche sind grau und zeigen nur 🔒 und ❓, ohne passende Deko. Auch Ziel-Tooltip und Willkommens-Dialog verraten nichts mehr.
+- **Text:** Im Standard-Modus stehen kurze Wörter an Kacheln, Leisten, Schildern, Morgenbericht und Regeln. Der Kleinkind-Modus (Einstellung) zeigt nur Bilder (`W()` und `say()` in ui.js).
+- **Karten-Navigation:** Eine Kamera (`UI.cam`) unterstützt Ziehen an freier Stelle, Pinch und Mausrad.
+  Steht nach dem Bewegen ein Bereich in der Bildmitte (und ist man nah genug dran), richten sich Menü und Leisten danach.
+- **Bug Hühnerfutter:** Körner waren seit Iteration 2 nicht kaufbar, und mit 0.5-B-Beträgen reichte das Geld manchmal nicht für 1 B. Jetzt sind Körner kaufbar und es gibt nur ganze Batzen.
+- **Preise:** Alle Preise sind ganze Zahlen.
+  - Möhren: 10 pro 1 B. Sonst verhungerte man in Level 1 oft, weil man 10 Tiere behalten muss.
+  - Start mit 3 B. Kühe und Schweine haben mehr Grundplatz (die Startherde passt jetzt hinein).
+  - Restaurant und Hotel verdienen weniger, die Diebe klauen höchstens 20 B.
+
+**Geprüft:**
+- Node-Simulation in 6 Läufen über je 40 Tage: alle Läufe kommen durch Level 1, Level 3 wird zwischen Tag 10 und 22 erreicht.
+  Ab etwa Tag 30 ist alles gebaut und das Geld steigt um ~70 B pro Tag.
+- Screenshots von Willkommen, Übersicht (Abend und Nacht), Dorf mit allen Gebäuden, Morgenbericht und Menü sehen richtig aus.
+- Keine Konsolenfehler in den Ansichten.
+
+**Nicht geprüft:**
+- Pinch und Ziehen auf einem echten Touch-Gerät.
+- Kleinkind-Modus visuell.
+
 ## Offene Punkte
-1. **Balancing:** Ab Level 3 steigt das Geld weiterhin schnell (Eier, Milch, Restaurant und Hotel). Die Diebe klauen dann sehr grosse Beträge.
+1. **Balancing:** Ist alles ausgebaut (ab etwa Tag 30), gibt es nichts mehr, wofür man Geld ausgeben kann. Braucht es weitere Ziele oder Gebäude?
 2. Bei grossen Herden ist das Füttern von Hand mühsam. Reicht der Futterautomat ab dem nächsten Level, oder soll er früher kommen?
-3. Häuschen und Ställe gibt es nur für Meerschweinchen. Sollen Hühner einen Stall bekommen?
-4. Die Ziele für Level 3 und 4 sind noch offen (aktuell: 5 erwachsene Kühe, Level 4 ohne Ziel). Ausserdem offen: Sollen Kühe und Schweine sich auch weiter vermehren?
-5. Die Deko sind Emojis. Sobald eigene Zeichnungen da sind, `IMAGES` füllen.
-6. Für die Zukunft: PWA/Offline, Packaging für Android/iOS, Migration von Spielständen statt Verwerfen.
+3. Die Ziele für Level 3 und 4 sind noch offen (aktuell: 5 erwachsene Kühe, Level 4 ohne Ziel). Ausserdem offen: Sollen Kühe und Schweine sich auch weiter vermehren?
+4. Die Deko sind Emojis. Sobald eigene Zeichnungen da sind, `IMAGES` füllen.
+5. Für die Zukunft: PWA/Offline, Packaging für Android/iOS, Migration von Spielständen statt Verwerfen.

@@ -285,3 +285,99 @@ button.blue  { background: #7cc7f2; box-shadow: 0 4px 0 #4a93bd; }
   .tile { width: 54px; height: 54px; font-size: 26px; }
   .rules { grid-template-columns: 1fr; }
 }
+
+/* =============================================================
+   Iteration 3
+   ============================================================= */
+#viewport { touch-action: none; }
+
+/* Tageszeit über der Landschaft */
+#sky { position: absolute; inset: 0; pointer-events: none; z-index: 1; transition: background 2s; }
+#sky.sky-evening { background: rgba(255, 140, 60, .14); }
+#sky.sky-night { background: rgba(20, 30, 80, .42); }
+
+/* Wörter im Standard-Modus */
+.w { font-size: 13px; font-weight: normal; color: #6b6257; margin-left: 2px; }
+.sign-text { font-size: 15px; margin-left: 6px; vertical-align: middle; }
+.sign { white-space: nowrap; }
+.field-word { font-size: 12px; font-style: normal; }
+.rule { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.rule-text { font-size: 13px; color: #6b6257; line-height: 1.2; }
+.rtext { font-size: 12px; color: #6b6257; line-height: 1.2; margin-top: 4px; }
+.report-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
+body.kid .report-grid { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+
+/* Kacheln mit Wort darunter */
+.tile { flex-direction: column; }
+.tile .ticon { line-height: 1; }
+.tile .ticon small { font-size: 12px; display: block; }
+.tile.labeled { height: 74px; padding-bottom: 8px; }
+.tile.small.labeled { width: 62px; height: 58px; }
+.tlabel { font-size: 11px; font-weight: bold; color: #5d4a35; line-height: 1.1; margin-top: 3px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 2px; }
+.tile .cost { bottom: -9px; }
+
+/* ---------- Dorf-Szenen ---------- */
+.scene { position: absolute; z-index: 1; }
+.scene .scene-base { left: 50%; top: 50%; transform: translate(-50%, -55%); outline: none !important; }
+.scene .lvl {
+  position: absolute; top: -6px; right: -6px; z-index: 3; font-size: 13px; font-weight: bold;
+  background: #ffd34d; border-radius: 10px; padding: 0 5px; box-shadow: 0 1px 2px rgba(0,0,0,.3);
+}
+.person { outline: none !important; pointer-events: none; z-index: 2; }
+.person.walker { bottom: -4px; left: 0; animation: walk 9s linear infinite; }
+.person.slider { left: 18%; top: 5%; animation: slide 4.5s ease-in infinite; }
+.person.diner { bottom: -2px; left: calc(10% + var(--row) * 28%); animation: bob 1.6s ease-in-out infinite; }
+.person.skater { bottom: 14%; left: 10%; animation: skate 3.2s ease-in-out infinite; flex-direction: column; }
+.person .board { position: absolute; bottom: -10px; left: 3px; outline: none !important; }
+.person.swimmer { top: calc(28% + var(--row) * 18%); left: 10%; animation: swim 6s ease-in-out infinite; }
+.person.market-animal { bottom: 0; right: 4%; animation: bob 1.3s ease-in-out infinite; }
+.person.market-animal.m2 { right: 30%; animation-delay: -.6s; }
+.halfpipe {
+  position: absolute; left: 4%; right: 4%; bottom: 8%; height: 46%;
+  border: 7px solid #9aa4ad; border-top: none; border-radius: 0 0 50% 50% / 0 0 100% 100%;
+  background: linear-gradient(#cfd6dc, #b8c1c9);
+}
+.pool-water {
+  position: absolute; inset: 14% 4% 10%; border-radius: 14px;
+  background: repeating-linear-gradient(90deg, #5cc4f2 0 14px, #73d0f6 14px 28px);
+  border: 5px solid #e9f6fb; box-shadow: 0 3px 0 rgba(0,0,0,.15);
+  animation: water 3s linear infinite;
+}
+.lights {
+  position: absolute; left: 28%; top: 20%; width: 44%; height: 40%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 230, 120, .85) 15%, transparent 60%);
+  mix-blend-mode: screen; animation: flicker 3s ease-in-out infinite;
+}
+
+/* ---------- Tiere in der Landschaft ---------- */
+.critter { outline: none !important; pointer-events: none; z-index: 4; }
+.critter.flutter { animation: flutter 5s ease-in-out infinite; }
+.critter.squirrel { animation: squirrel 9s ease-in-out infinite; }
+.critter.runner { left: 0; top: 0; z-index: 8; }
+.critter.bird > span { animation: flap .35s ease-in-out infinite alternate; display: inline-block; }
+
+@keyframes walk {
+  0% { left: -5%; transform: scaleX(-1); } 45% { left: 80%; transform: scaleX(-1); }
+  50% { left: 80%; transform: scaleX(1); } 95% { left: -5%; transform: scaleX(1); } 100% { left: -5%; transform: scaleX(-1); }
+}
+@keyframes slide {
+  0% { left: 12%; top: 0%; opacity: 1; } 15% { left: 18%; top: 0%; }
+  50% { left: 70%; top: 58%; } 60% { left: 72%; top: 62%; opacity: 1; }
+  75% { left: 72%; top: 62%; opacity: 0; } 76% { left: 12%; top: 20%; opacity: 0; } 100% { left: 12%; top: 0%; opacity: 1; }
+}
+@keyframes skate {
+  0% { left: 2%; bottom: 40%; transform: rotate(-35deg); } 50% { left: 66%; bottom: 40%; transform: rotate(35deg); }
+  25%, 75% { bottom: 8%; transform: rotate(0); } 100% { left: 2%; bottom: 40%; transform: rotate(-35deg); }
+}
+@keyframes swim { 0%, 100% { left: 8%; transform: scaleX(-1); } 48% { left: 66%; transform: scaleX(-1); } 52% { left: 66%; transform: scaleX(1); } 96% { left: 8%; transform: scaleX(1); } }
+@keyframes water { to { background-position: 28px 0; } }
+@keyframes flicker { 50% { opacity: .7; } }
+@keyframes flutter {
+  0% { transform: translate(0, 0) rotate(-8deg); } 25% { transform: translate(14px, -10px) rotate(8deg); }
+  50% { transform: translate(4px, -20px) rotate(-6deg); } 75% { transform: translate(-12px, -8px) rotate(8deg); } 100% { transform: translate(0, 0) rotate(-8deg); }
+}
+@keyframes squirrel {
+  0%, 30% { transform: translateY(8px); opacity: 0; } 35% { opacity: 1; } 50% { transform: translateY(-26px); opacity: 1; }
+  60% { transform: translateY(-26px) scaleX(-1); } 75% { transform: translateY(6px); opacity: 1; } 80%, 100% { transform: translateY(8px); opacity: 0; }
+}
+@keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(.6); } }

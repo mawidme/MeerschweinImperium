@@ -26,6 +26,12 @@ const IMAGES = {
   // Deko
   village: null, tree: null, bush: null, oak: null, mushroom: null, rock: null, flower: null, dandelion: null,
   sunflower: null, haybale: null, apple: null, corn: null, puddle: null, well: null, house2: null, house3: null,
+  // Neue Gebäude (Iteration 3)
+  chickenCoop: null, supermarket: null, animalMarket: null, skatepark: null,
+  // Leute im Dorf
+  kid: null, kid2: null, person: null, person2: null, swimmer: null, skateboard: null, sheep: null, goat: null,
+  // Tiere in der Landschaft
+  squirrel: null, bird: null, cat: null, mouse: null, dog: null, butterfly: null, bee: null,
 };
 
 const EMOJI = {
@@ -40,6 +46,9 @@ const EMOJI = {
   milker: '⚙️', mudbath: '🟤', jail: '🏛️', shop: '🏪', restaurant: '🍽️', hotel: '🏨', pool: '🏊', playground: '🛝',
   village: '🏘️', tree: '🌲', bush: '🌳', oak: '🌳', mushroom: '🍄', rock: '🪨', flower: '🌷', dandelion: '🌼',
   sunflower: '🌻', haybale: '🌾', apple: '🍎', corn: '🌽', puddle: '🟤', well: '⛲', house2: '🏡', house3: '🏘️',
+  chickenCoop: '🛖', supermarket: '🏬', animalMarket: '🎪', skatepark: '🛹',
+  kid: '🧒', kid2: '👧', person: '🚶', person2: '🚶‍♀️', swimmer: '🏊', skateboard: '🛹', sheep: '🐑', goat: '🐐',
+  squirrel: '🐿️', bird: '🐦', cat: '🐈', mouse: '🐁', dog: '🐕', butterfly: '🦋', bee: '🐝',
 };
 
 /** Bild-Schlüssel für ein Gebäude (alle Futterautomaten/Erweiterungen teilen sich ein Bild). */

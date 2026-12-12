@@ -1,13 +1,17 @@
 // =============================================================
 //  Darstellung: Vogelperspektive, Zoom, Overlays, Dialoge, Fuchs-Szene
 //  Grundsatz: wenig Text. Infos als Bilder, Erklärungen als Tooltip
-//  (Maus: drüberfahren, Touch: lange drücken).
+//  (Maus: drüberfahren, Touch: lange drücken). Im Standard-Modus gibt es
+//  zusätzlich einzelne Wörter, im Kleinkind-Modus (S.kidMode) nur Bilder.
 // =============================================================
 
 const $ = (sel) => document.querySelector(sel);
-const esc = (t) => String(t).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 /** Bild-Schlüssel -> HTML; unbekannte Schlüssel werden als Text (Emoji) ausgegeben. */
 const ico = (k) => (k in EMOJI || k in IMAGES ? icon(k) : k);
+/** Kurzes Wort für den Standard-Modus (im Kleinkind-Modus leer). */
+const W = (word, cls = 'w') => (S.kidMode || !word ? '' : `<span class="${cls}">${word}</span>`);
+/** Meldung einer Aktion: Bilder (Kleinkind) oder mit Worten (Standard). */
+const say = (r) => (S.kidMode ? r.msg : r.say || r.msg);
 
 const UI = {
   zoomed: null,       // Schlüssel des herangezoomten Bereichs, oder null
@@ -17,6 +21,8 @@ const UI = {
   animalEls: new Map(),
   crateEls: {},
   foxRunning: false,
+  cam: { tx: 0, ty: 0, s: 1 },  // Kamera: Verschiebung und Zoom der Welt
+  dragged: false,
 };
 
 function initUI() {
@@ -41,10 +47,14 @@ function initUI() {
   initTips();
 
   new ResizeObserver(() => applyTransform(false)).observe(UI.els.viewport);
+  initGestures();
+  initAmbient();
   setInterval(wander, 1800);
 }
 
 function renderAll() {
+  document.body.classList.toggle('kid', !!S.kidMode);
+  updateSky();
   renderHUD();
   renderWorld();
   renderOverlays();
@@ -69,9 +79,8 @@ function renderHUD() {
     const def = CONFIG.species[lv.goal.sp];
     const n = S.animals.filter((a) => a.sp === lv.goal.sp && isAdult(a)).length;
     const pct = Math.min(100, Math.round((100 * n) / lv.goal.adults));
-    const next = Object.values(CONFIG.areas).find((a) => a.level === S.level + 1);
     UI.els.goal.innerHTML = `⭐${S.level} 🎯 ${icon(def.icon)} ${n}/${lv.goal.adults}<span class="mini-bar"><span style="width:${pct}%"></span></span>`;
-    UI.els.goal.dataset.tip = `Level ${S.level}. Ziel: ${lv.goal.adults} erwachsene ${def.plural} → ${next ? next.name : ''}`;
+    UI.els.goal.dataset.tip = `Level ${S.level}. Ziel: ${lv.goal.adults} erwachsene ${def.plural}. Dann wird ein geheimer neuer Bereich freigeschaltet!`;
   } else {
     UI.els.goal.innerHTML = `⭐${S.level} 🏆`;
     UI.els.goal.dataset.tip = 'Alle Tiere sind da! Baue dein Imperium im Dorf aus.';
@@ -156,33 +165,37 @@ function renderPlot(key) {
   Object.assign(el.style, { left: ar.x - c0 + 'px', top: ar.y - c0 + 'px', width: size + 'px', height: size + 'px' });
   el.dataset.area = key;
 
-  // Boden (+ Fuchs-Zaun)
+  // Boden (+ Fuchs-Zaun, wird mit jeder Stufe kräftiger). Gesperrte Bereiche sind neutral grau (Geheimnis!).
   let svg = `<svg class="plot-svg" width="${size}" height="${size}">`;
-  svg += `<path d="${blobPath(key, c0, c0, Renc)}" fill="${ar.ground}" stroke="${ar.edge}" stroke-width="7" class="ground"/>`;
-  if (key === 'gp' && S.buildings.fence) {
+  svg += `<path d="${blobPath(key, c0, c0, Renc)}" fill="${locked ? '#a9b0a3' : ar.ground}" stroke="${locked ? '#8a9086' : ar.edge}" stroke-width="7" class="ground"/>`;
+  const fence = key === 'gp' ? bLevel(S, 'fence') : 0;
+  if (fence) {
     const fp = blobPath(key, c0, c0, Renc * 1.07);
-    svg += `<path d="${fp}" class="fence-rail"/><path d="${fp}" class="fence-posts"/>`;
+    svg += `<path d="${fp}" class="fence-rail" style="stroke-width:${3 + fence * 2}"/><path d="${fp}" class="fence-posts" style="stroke-width:${10 + fence * 4}"/>`;
+    if (fence > 1) svg += `<path d="${blobPath(key, c0, c0, Renc * 1.12)}" class="fence-rail" style="stroke-width:${fence * 2}"/>`;
   }
   el.innerHTML = svg + '</svg>';
 
-  // Deko rundherum
-  for (const [dk, ang] of ar.deco) {
+  // Deko rundherum (gesperrt: nur neutrale Büsche, damit nichts verraten wird)
+  for (const [dk0, ang] of ar.deco) {
+    const dk = locked ? (ang % 120 < 60 ? 'bush' : 'rock') : dk0;
     const p = polar(ang, Math.min(R * 1.18, Renc + 105));
     const sz = dk === 'puddle' ? 54 : 42;
     const d = sprite(dk, { size: sz, cls: 'deco deco-' + dk });
     el.append(place(d, c0 + p.x, c0 + p.y, sz));
+    if (!locked) decoCritters(el, dk, c0 + p.x, c0 + p.y);
   }
 
   // Schild
   const sign = document.createElement('div');
   sign.className = 'sign';
-  sign.innerHTML = icon(ar.icon);
-  sign.dataset.tip = ar.name;
+  sign.innerHTML = locked ? '❓' : icon(ar.icon) + W(ar.name, 'sign-text');
+  sign.dataset.tip = locked ? 'Geheimnis! Was wohnt wohl hier?' : ar.name;
   el.append(place(sign, c0, c0 - Renc - 6, 0));
 
   if (locked) {
-    el.insertAdjacentHTML('beforeend', `<div class="lock" data-tip="${esc(ar.name)}: ab Level ${ar.level}">🔒<small>⭐${ar.level}</small></div>`);
-    el.onclick = () => { toast(`🔒 ⭐${ar.level}`); playSound('error'); };
+    el.insertAdjacentHTML('beforeend', '<div class="lock" data-tip="Geheimnis! Wird später freigeschaltet.">🔒</div>');
+    el.onclick = () => { toast(S.kidMode ? '🔒 ❓' : '🔒 Noch geheim!'); playSound('error'); };
     return el;
   }
 
@@ -217,8 +230,8 @@ function renderFields(el, area, c0, Renc) {
       f.innerHTML = `<span>${icon(b.yields.food).repeat(3)}</span><span>${icon(b.yields.food).repeat(3)}</span>`;
       f.dataset.tip = `${b.name}: ${b.tip}`;
     } else {
-      f.innerHTML = `<b>+</b><i>${b.cost} B</i>`;
-      f.dataset.tip = `${b.name} kaufen (${b.cost} B): ${b.tip}${st.can ? '' : ' – ' + st.why}`;
+      f.innerHTML = `<b>+</b><i>${st.cost} B</i>${W(b.short, 'field-word')}`;
+      f.dataset.tip = `${b.name} kaufen (${st.cost} B): ${b.tip}${st.can ? '' : ' – ' + st.why}`;
       f.addEventListener('click', (e) => {
         e.stopPropagation();
         if (UI.zoomed !== area) { zoomTo(area); return; }
@@ -236,11 +249,13 @@ function renderAnimalPlot(el, sp, c0, Renc) {
   // Häuser, Ställe, Suhle im Gehege
   for (const [k, b] of Object.entries(CONFIG.buildings)) {
     if (b.area !== sp || b.place !== 'inside') continue;
-    for (let i = 0; i < (S.buildings[k] || 0); i++) {
+    const lvl = bLevel(S, k);
+    const n = b.kind === 'multi' ? lvl : Math.min(1, lvl);
+    for (let i = 0; i < n; i++) {
       const p = seededInside(sp, k + i, 0.65);
-      const sz = k === 'gpStall' ? 66 : k === 'mudbath' ? 80 : 46;
+      const sz = (k === 'gpStall' || k === 'chickenCoop' ? 66 : k === 'mudbath' ? 70 : 46) + (b.kind === 'upgrade' ? (lvl - 1) * 10 : 0);
       const h = sprite(buildingIcon(k), { size: sz, cls: 'building' + (k === 'mudbath' ? ' puddle' : '') });
-      h.dataset.tip = `${b.name}: ${b.tip}`;
+      h.dataset.tip = `${b.name}${b.kind === 'upgrade' ? ` (Stufe ${lvl})` : ''}: ${b.tip}`;
       el.append(place(h, c0 + p.x * Renc, c0 + p.y * Renc, sz));
     }
   }
@@ -251,9 +266,7 @@ function renderAnimalPlot(el, sp, c0, Renc) {
   const crate = sprite('crate', { size: 52, cls: 'crate' });
   crate.insertAdjacentHTML('beforeend', `<b class="crate-count">${icon(food.icon)}${fs.fresh}</b>` +
     (fs.stale ? `<b class="crate-stale">${icon('stale')}${fs.stale}</b>` : ''));
-  crate.dataset.tip = food.buyable
-    ? `Futtervorrat: ${fs.fresh} ${food.name}${fs.stale ? `, ${fs.stale} gammelig` : ''}. Antippen: +${food.perBuy} ${food.name} für 1 B`
-    : `Futtervorrat: ${fs.fresh} ${food.name}. Körner wachsen auf dem Weizenfeld.`;
+  crate.dataset.tip = `Futtervorrat: ${fs.fresh} ${food.name}${fs.stale ? `, ${fs.stale} gammelig` : ''}. Antippen: +${foodPerBuy(S, def.food)} ${food.name} für 1 B`;
   crate.addEventListener('click', (e) => {
     e.stopPropagation();
     if (UI.zoomed !== sp) { zoomTo(sp); return; }
@@ -268,11 +281,11 @@ function renderAnimalPlot(el, sp, c0, Renc) {
     if (b.area !== sp || b.place !== 'machine' || !S.buildings[k]) continue;
     const p = polar(245 + mi++ * 25, Renc * 0.6);
     const m = sprite(buildingIcon(k), { size: 38, cls: 'building' });
-    m.dataset.tip = `${b.name}: ${b.tip}`;
+    m.dataset.tip = `${b.name}${b.max > 1 ? ` (Stufe ${bLevel(S, k)})` : ''}: ${b.tip}`;
     el.append(place(m, c0 + p.x, c0 + p.y, 38));
   }
 
-  // Eier (antippen = 1 Ei verkaufen)
+  // Eier (antippen = 1 Schachtel verkaufen)
   if (sp === 'chicken') {
     for (const egg of S.eggs.slice(0, 60)) {
       const e = sprite('egg', { size: 16, cls: 'egg' });
@@ -289,7 +302,7 @@ function renderAnimalPlot(el, sp, c0, Renc) {
     const p = polar(325, Renc * 0.55);
     const m = sprite('milk', { size: 44, cls: 'crate' });
     m.insertAdjacentHTML('beforeend', `<b class="crate-count">×${S.milk}</b>`);
-    m.dataset.tip = `${S.milk} Kannen Milch. Antippen: 1 verkaufen (+${fmtB(productPrice(S, 'milk'))} B)`;
+    m.dataset.tip = `${S.milk} Kannen Milch. Antippen: 1 verkaufen (+${productPrice(S, 'milk')} B)`;
     m.addEventListener('click', (ev) => {
       ev.stopPropagation();
       if (UI.zoomed !== 'cow') { zoomTo('cow'); return; }
@@ -306,6 +319,7 @@ function renderForest(el, c0, Renc, ar) {
     const p = seededInside('forest', 'tree' + i, 0.85);
     const t = sprite('tree', { size: 64, cls: 'deco' });
     el.append(place(t, c0 + p.x * Renc, c0 + p.y * Renc, 64));
+    decoCritters(el, 'tree', c0 + p.x * Renc, c0 + p.y * Renc);
   }
   if (S.pending.hideout) {
     const hp = hideoutPos();
@@ -320,28 +334,29 @@ function renderForest(el, c0, Renc, ar) {
   }
 }
 
-const VILLAGE_SLOTS = [[-0.45, -0.35], [0.15, -0.5], [0.5, -0.05], [-0.55, 0.25], [-0.05, 0.12], [0.4, 0.45], [-0.2, 0.55]];
+// Bauplätze im Dorf (Einheits-Koordinaten), in der Reihenfolge der Dorf-Gebäude in CONFIG.buildings
+const VILLAGE_SLOTS = [[-0.5, -0.42], [0.05, -0.56], [0.52, -0.3], [-0.62, 0.08], [-0.1, -0.08], [0.42, 0.16], [-0.38, 0.5], [0.12, 0.42], [0.58, 0.56]];
 
 function renderVillage(el, c0, Renc) {
   const keys = Object.keys(CONFIG.buildings).filter((k) => CONFIG.buildings[k].place === 'village');
   keys.forEach((k, i) => {
-    if (!S.buildings[k]) return;
+    const lvl = bLevel(S, k);
+    if (!lvl) return;
     const b = CONFIG.buildings[k];
     const [ux, uy] = VILLAGE_SLOTS[i % VILLAGE_SLOTS.length];
-    const sz = 84;
-    const bEl = sprite(k, { size: sz, cls: 'building village-building' });
-    bEl.dataset.tip = `${b.name}: ${b.tip}`;
+    const scene = villageScene(k, lvl);
+    const sz = parseFloat(scene.style.width);
+    scene.dataset.tip = `${b.name}${b.max > 1 ? ` (Stufe ${lvl})` : ''}: ${b.tip}`;
     if (k === 'jail') {
       // Räuber schauen durchs vergitterte Fenster
-      const win = document.createElement('div');
-      win.className = 'jail-window' + (S.thievesJailed ? ' occupied' : '');
+      const win = div('jail-window' + (S.thievesJailed ? ' occupied' : ''));
       if (S.thievesJailed) {
         win.innerHTML = `<span class="robber">${icon('robber')}</span><span class="robber r2">${icon('robber')}</span>`;
-        bEl.dataset.tip = 'Gefängnis: Die Räuber sitzen hinter Gittern!';
+        scene.dataset.tip = 'Gefängnis: Die Räuber sitzen hinter Gittern!';
       }
-      bEl.append(win);
+      scene.append(win);
     }
-    el.append(place(bEl, c0 + ux * Renc, c0 + uy * Renc, sz));
+    el.append(place(scene, c0 + ux * Renc, c0 + uy * Renc, sz));
   });
 }
 
@@ -426,7 +441,7 @@ function feedAnimal(id) {
     renderStockBar();
   } else if (r.noFood) {
     playSound('error');
-    toast(r.msg);
+    toast(say(r));
     const c = UI.crateEls[a.sp];
     if (c) { c.classList.remove('shake'); void c.offsetWidth; c.classList.add('shake'); }
   } else {
@@ -497,6 +512,7 @@ function zoomOut() {
   applyTransform(true);
 }
 
+/** Kamera auf den aktuellen Bereich (oder die ganze Welt) ausrichten. */
 function applyTransform(animate = true) {
   const vp = UI.els.viewport.getBoundingClientRect();
   if (!vp.width || !vp.height) return;
@@ -508,10 +524,113 @@ function applyTransform(animate = true) {
     r = { x: a.x - half, y: a.y - half, w: half * 2, h: half * 2 };
   }
   const s = Math.min(vp.width / r.w, vp.height / r.h);
-  const tx = (vp.width - r.w * s) / 2 - r.x * s;
-  const ty = (vp.height - r.h * s) / 2 - r.y * s;
+  setCam({ s, tx: (vp.width - r.w * s) / 2 - r.x * s, ty: (vp.height - r.h * s) / 2 - r.y * s }, animate);
+}
+
+/** Zoomstufe, bei der die ganze Welt ins Bild passt. */
+function fitScale() {
+  const vp = UI.els.viewport.getBoundingClientRect();
+  return Math.min(vp.width / CONFIG.world.w, vp.height / CONFIG.world.h);
+}
+
+function setCam(cam, animate = false) {
+  const vp = UI.els.viewport.getBoundingClientRect();
+  const s = clamp(cam.s, fitScale() * 0.8, 4);
+  const W = CONFIG.world.w * s, H = CONFIG.world.h * s;
+  // Die Welt darf nicht ganz aus dem Bild geschoben werden
+  const tx = clamp(cam.tx, Math.min(vp.width * 0.5 - W, (vp.width - W) / 2), Math.max(vp.width * 0.5, (vp.width - W) / 2));
+  const ty = clamp(cam.ty, Math.min(vp.height * 0.5 - H, (vp.height - H) / 2), Math.max(vp.height * 0.5, (vp.height - H) / 2));
+  UI.cam = { s, tx, ty };
   UI.els.world.style.transition = animate ? 'transform .6s ease' : 'none';
   UI.els.world.style.transform = `translate(${tx}px, ${ty}px) scale(${s})`;
+}
+
+/** Um einen Bildschirmpunkt zoomen (p0 = Punkt beim Start, p1 = Punkt jetzt). */
+function zoomAround(cam, k, p0, p1) {
+  const wx = (p0.x - cam.tx) / cam.s, wy = (p0.y - cam.ty) / cam.s;
+  const s = clamp(cam.s * k, fitScale() * 0.8, 4);
+  setCam({ s, tx: p1.x - wx * s, ty: p1.y - wy * s });
+}
+
+/** Nach Ziehen/Zoomen: Welcher Bereich ist jetzt in der Mitte? Danach richten sich Menü und Leisten. */
+function afterManualCam() {
+  const vp = UI.els.viewport.getBoundingClientRect();
+  const c = UI.cam;
+  const wx = (vp.width / 2 - c.tx) / c.s, wy = (vp.height / 2 - c.ty) / c.s;
+  let key = null;
+  if (c.s > fitScale() * 1.6) {
+    for (const [k, a] of Object.entries(CONFIG.areas)) {
+      if (S.level >= a.level && Math.hypot(wx - a.x, wy - a.y) < a.r * 1.1) key = k;
+    }
+  }
+  if (key === UI.zoomed) return;
+  UI.zoomed = key;
+  UI.selected = null;
+  document.querySelectorAll('.plot').forEach((p) => p.classList.toggle('active', p.dataset.area === key));
+  markSelected();
+  renderOverlays();
+}
+
+/** Touch & Maus: an freier Stelle ziehen = verschieben, zwei Finger = zoomen, Mausrad = zoomen. */
+function initGestures() {
+  const vp = UI.els.viewport;
+  const pts = new Map();
+  let start = null;
+  const local = (e) => { const r = vp.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
+  const isUi = (t) => t.closest('#menu, #card, #stock-bar, #btn-back, #banner');
+  const isThing = (t) => t.closest('.animal, .coin, .fox, .crate, .egg, .field.ghost, .hideout');
+
+  vp.addEventListener('pointerdown', (e) => {
+    if (isUi(e.target)) return;
+    pts.set(e.pointerId, local(e));
+    if (pts.size === 1) {
+      start = { p: local(e), cam: { ...UI.cam }, onThing: !!isThing(e.target) };
+      UI.dragged = false;
+    } else if (pts.size === 2) {
+      const [a, b] = [...pts.values()];
+      start = { pinch: true, d: dist(a, b) || 1, m: mid(a, b), cam: { ...UI.cam } };
+      UI.dragged = true;
+    }
+  });
+  vp.addEventListener('pointermove', (e) => {
+    if (!pts.has(e.pointerId) || !start) return;
+    pts.set(e.pointerId, local(e));
+    if (start.pinch && pts.size >= 2) {
+      const [a, b] = [...pts.values()];
+      zoomAround(start.cam, dist(a, b) / start.d, start.m, mid(a, b));
+    } else if (!start.pinch && !start.onThing) {
+      const p = local(e);
+      const dx = p.x - start.p.x, dy = p.y - start.p.y;
+      if (!UI.dragged && Math.hypot(dx, dy) < 8) return;
+      if (!UI.dragged) { UI.dragged = true; clearTimeout(tipTimer); hideTip(); }
+      setCam({ s: start.cam.s, tx: start.cam.tx + dx, ty: start.cam.ty + dy });
+    }
+  });
+  const up = (e) => {
+    if (!pts.delete(e.pointerId)) return;
+    if (pts.size === 1) {
+      const [p] = [...pts.values()];
+      start = { p, cam: { ...UI.cam }, onThing: false };
+    } else if (pts.size === 0) {
+      start = null;
+      if (UI.dragged) afterManualCam();
+    }
+  };
+  vp.addEventListener('pointerup', up);
+  vp.addEventListener('pointercancel', up);
+  // Nach dem Ziehen keinen Klick auslösen
+  vp.addEventListener('click', (e) => {
+    if (UI.dragged) { e.stopPropagation(); e.preventDefault(); UI.dragged = false; }
+  }, true);
+  vp.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    const p = local(e);
+    zoomAround(UI.cam, Math.exp(-e.deltaY * 0.0015), p, p);
+    clearTimeout(UI.wheelTimer);
+    UI.wheelTimer = setTimeout(afterManualCam, 250);
+  }, { passive: false });
 }
 
 // =============================================================
@@ -519,9 +638,10 @@ function applyTransform(animate = true) {
 // =============================================================
 
 /** Kachel-Button. Gesperrte Kacheln bleiben antippbar (für den Tooltip), lösen aber nichts aus. */
-function tile(action, arg, inner, { badge = '', cost = '', tip = '', off = false, cls = '' } = {}) {
-  return `<button class="tile ${cls}${off ? ' off' : ''}" data-action="${action}" data-arg="${arg ?? ''}" data-tip="${esc(tip)}">
-    ${inner}${badge !== '' ? `<b class="badge">${badge}</b>` : ''}${cost !== '' ? `<i class="cost">${cost}</i>` : ''}</button>`;
+function tile(action, arg, inner, { badge = '', cost = '', tip = '', off = false, cls = '', label = '' } = {}) {
+  const word = W(label, 'tlabel');
+  return `<button class="tile ${cls}${word ? ' labeled' : ''}${off ? ' off' : ''}" data-action="${action}" data-arg="${arg ?? ''}" data-tip="${esc(tip)}">
+    <span class="ticon">${inner}</span>${word}${badge !== '' ? `<b class="badge">${badge}</b>` : ''}${cost !== '' ? `<i class="cost">${cost}</i>` : ''}</button>`;
 }
 
 function renderStockBar() {
@@ -538,22 +658,24 @@ function renderStockBar() {
     const fs = foodStats(S, k);
     const used = spaceUsed(S, k), cap = capacity(S, k);
     const pct = Math.min(100, Math.round((100 * used) / cap));
-    h += `<span class="pill" data-tip="Futtervorrat: ${fs.fresh} frische ${food.name}">${icon(food.icon)} ${fs.fresh}</span>`;
+    h += `<span class="pill" data-tip="Futtervorrat: ${fs.fresh} frische ${food.name}">${icon(food.icon)} ${fs.fresh}${W('Vorrat')}</span>`;
     if (fs.stale) h += `<span class="pill bad" data-tip="${fs.stale} gammelige Portionen. Das fressen nur noch Schweine.">${icon('stale')} ${fs.stale}</span>`;
-    h += `<span class="pill${hungry ? ' bad' : ' good'}" data-tip="${hungry ? `${hungry} Tiere haben heute noch nichts gefressen. Tippe sie an!` : 'Alle sind satt!'}">${hungry ? `😟 ${hungry}` : '😋'}</span>`;
-    if (sick) h += `<span class="pill bad" data-tip="${sick} Tiere sind krank, weil es zu eng ist.">🤒 ${sick}</span>`;
-    h += `<span class="pill${used > cap ? ' bad' : ''}" data-tip="Platz: ${fmtB(used)} von ${cap} belegt. Babys brauchen halb so viel. Zu eng → Tiere werden krank!">🏠<span class="mini-bar${used > cap ? ' full' : ''}"><span style="width:${pct}%"></span></span></span>`;
-    if (k === 'chicken' && S.eggs.length) h += `<span class="pill" data-tip="${S.eggs.length} Eier. Antippen zum Verkaufen, sonst schlüpfen sie morgen.">${icon('egg')} ${S.eggs.length}</span>`;
+    h += `<span class="pill${hungry ? ' bad' : ' good'}" data-tip="${hungry ? `${hungry} Tiere haben heute noch nichts gefressen. Tippe sie an!` : 'Alle sind satt!'}">${hungry ? `😟 ${hungry}${W('hungrig')}` : `😋${W('alle satt')}`}</span>`;
+    if (sick) h += `<span class="pill bad" data-tip="${sick} Tiere sind krank, weil es zu eng ist.">🤒 ${sick}${W('krank')}</span>`;
+    h += `<span class="pill${used > cap ? ' bad' : ''}" data-tip="Platz: ${fmtB(used)} von ${cap} belegt. Babys brauchen halb so viel. Zu eng → Tiere werden krank!">🏠${W('Platz')}<span class="mini-bar${used > cap ? ' full' : ''}"><span style="width:${pct}%"></span></span></span>`;
+    if (k === 'chicken' && S.eggs.length) h += `<span class="pill" data-tip="${S.eggs.length} Eier. ${CONFIG.products.egg.perUnit} Eier = 1 Schachtel. Antippen zum Verkaufen, sonst schlüpfen sie morgen.">${icon('egg')} ${S.eggs.length}${W('Eier')}</span>`;
   } else if (k === 'village') {
     const arrow = (p) => (S.prices[p] > S.prevPrices[p] ? '⬆️' : S.prices[p] < S.prevPrices[p] ? '⬇️' : '');
     for (const [sp, def] of Object.entries(CONFIG.species)) {
-      if (S.level >= CONFIG.areas[sp].level) h += `<span class="pill" data-tip="Heutiger Preis für ein erwachsenes Tier (${def.name})">${icon(def.icon)} ${fmtB(S.prices[sp])}${arrow(sp)}</span>`;
+      if (S.level >= CONFIG.areas[sp].level) h += `<span class="pill" data-tip="Heutiger Preis für ein erwachsenes Tier (${def.name})">${icon(def.icon)} ${S.prices[sp]} B${arrow(sp)}</span>`;
     }
-    if (S.level >= 2) h += `<span class="pill" data-tip="Preis pro Ei">${icon('egg')} ${fmtB(productPrice(S, 'egg'))}</span>`;
+    if (S.level >= 2) h += `<span class="pill" data-tip="Preis pro Eierschachtel (${CONFIG.products.egg.perUnit} Eier)">${icon('egg')}×${CONFIG.products.egg.perUnit} ${productPrice(S, 'egg')} B${arrow('egg')}</span>`;
+    if (popularity(S) > 1 || dailyIncome(S)) {
+      h += `<span class="pill" data-tip="Beliebtheit: macht Restaurant und Hotel reicher">⭐ ${popularity(S)}${W('beliebt')}</span>`;
+      h += `<span class="pill" data-tip="Einnahmen pro Tag">${icon('coin')} ${dailyIncome(S)}${W('pro Tag')}</span>`;
+    }
     if (S.level >= 3) {
-      h += `<span class="pill" data-tip="Preis pro Kanne Milch">${icon('milk')} ${fmtB(productPrice(S, 'milk'))}${arrow('milk')}</span>`;
-      h += `<span class="pill" data-tip="Beliebtheit: macht Restaurant und Hotel reicher">⭐ ${popularity(S)}</span>`;
-      h += `<span class="pill" data-tip="Einnahmen pro Tag">${icon('coin')}/☀️ ${dailyIncome(S)}</span>`;
+      h += `<span class="pill" data-tip="Preis pro Kanne Milch">${icon('milk')} ${productPrice(S, 'milk')} B${arrow('milk')}</span>`;
     }
   } else if (k === 'forest') {
     if (S.thievesJailed) h += `<span class="pill good" data-tip="Die Räuber sitzen im Gefängnis">${icon('robber')}→${icon('jail')}</span>`;
@@ -586,8 +708,8 @@ function renderCard() {
         ${a.preg ? '<span data-tip="bekommt bald Babys">💗</span>' : ''}
       </div>
     </div>
-    ${tile('feed', a.id, icon(food.icon), { tip: a.fedToday ? 'Schon satt' : `Füttern (1 ${food.name}) – Leertaste`, off: a.fedToday, cls: 'small' })}
-    ${tile('sellSelected', a.id, icon('coin'), { cost: `+${fmtB(animalPrice(S, a))}`, tip: sellOk ? 'Verkaufen' : a.preg ? 'Mütter werden nicht verkauft' : `Mindestens ${def.minKeep} ${def.plural} behalten`, off: !sellOk, cls: 'small' })}
+    ${tile('feed', a.id, icon(food.icon), { label: 'Füttern', tip: a.fedToday ? 'Schon satt' : `Füttern (1 ${food.name}) – Leertaste`, off: a.fedToday, cls: 'small' })}
+    ${tile('sellSelected', a.id, icon('coin'), { label: 'Verkaufen', cost: `+${animalPrice(S, a)} B`, tip: sellOk ? 'Verkaufen' : a.preg ? 'Mütter werden nicht verkauft' : `Mindestens ${def.minKeep} ${def.plural} behalten`, off: !sellOk, cls: 'small sell' })}
     ${tile('next', '', '▶', { tip: 'Nächstes Tier (Pfeiltaste →)', cls: 'small' })}
     ${tile('deselect', '', '✖', { tip: 'Schliessen (Esc)', cls: 'small' })}`;
 }
@@ -600,30 +722,38 @@ function renderMenu() {
   const k = UI.zoomed;
   let h = '';
   if (!k) {
-    if (S.testMode) h += tile('nextDay', '', '☀️', { tip: 'Nächster Tag (Testmodus)' });
-    h += tile('help', '', '❓', { tip: 'So geht das Spiel' });
-    h += tile('settings', '', '⚙️', { tip: 'Einstellungen' });
+    if (S.testMode) h += tile('nextDay', '', '☀️', { label: 'Nächster Tag', tip: 'Nächster Tag (Testmodus)' });
+    h += tile('help', '', '❓', { label: 'Hilfe', tip: 'So geht das Spiel' });
+    h += tile('settings', '', '⚙️', { label: 'Optionen', tip: 'Einstellungen' });
   } else if (CONFIG.species[k]) {
     const def = CONFIG.species[k];
     const food = CONFIG.foods[def.food];
     const sellable = canSellSpecies(S, k);
-    if (food.buyable) h += tile('buyFood', k, icon(food.icon), { badge: `+${food.perBuy}`, cost: '1 B', tip: `${food.name} kaufen: +${food.perBuy} für 1 B`, off: S.money < 1 });
+    const n = foodPerBuy(S, def.food);
+    const keepTip = `Mindestens ${def.minKeep} ${def.plural} behalten`;
+    h += tile('buyFood', k, icon(food.icon), { label: food.name, badge: `+${n}`, cost: '1 B', tip: `${food.name} kaufen: +${n} für 1 B`, off: S.money < 1 });
     const baby = pickForSale(S, k, false), adult = pickForSale(S, k, true);
-    if (baby) h += tile('sellBaby', k, icon(def.babyIcon), { cost: `+${def.babyPrice}`, tip: sellable ? `${def.labels.baby} verkaufen` : `Mindestens ${def.minKeep} ${def.plural} behalten`, off: !sellable, cls: 'sell' });
-    if (adult) h += tile('sellAdult', k, icon(def.icon), { cost: `+${fmtB(animalPrice(S, adult))}`, tip: sellable ? 'Erwachsenes Tier verkaufen' : `Mindestens ${def.minKeep} ${def.plural} behalten`, off: !sellable, cls: 'sell' });
+    if (baby) h += tile('sellBaby', k, icon(def.babyIcon), { label: 'Verkaufen', cost: `+${animalPrice(S, baby)} B`, tip: sellable ? `${def.labels.baby} verkaufen` : keepTip, off: !sellable, cls: 'sell' });
+    if (adult) h += tile('sellAdult', k, icon(def.icon), { label: 'Verkaufen', cost: `+${animalPrice(S, adult)} B`, tip: sellable ? 'Erwachsenes Tier verkaufen' : keepTip, off: !sellable, cls: 'sell' });
     if (k === 'chicken' && S.eggs.length) {
+      const per = CONFIG.products.egg.perUnit;
+      const boxes = Math.floor(S.eggs.length / per);
       const p = productPrice(S, 'egg');
-      h += tile('sellAllEggs', '', icon('basket'), { badge: `${icon('egg')}${S.eggs.length}`, cost: `+${fmtB(S.eggs.length * p)}`, tip: `Alle Eier verkaufen (${fmtB(p)} B pro Ei)`, cls: 'sell' });
+      h += tile('sellAllEggs', '', icon('basket'), { label: 'Eier', badge: `${icon('egg')}${S.eggs.length}`, cost: boxes ? `+${boxes * p} B` : '', tip: boxes ? `${boxes} Schachteln à ${per} Eier verkaufen (${p} B pro Schachtel)` : `Für eine Schachtel brauchst du ${per} Eier`, off: !boxes, cls: 'sell' });
     }
     if (k === 'cow' && S.milk) {
       const p = productPrice(S, 'milk');
-      h += tile('sellAllMilk', '', icon('milk'), { badge: `×${S.milk}`, cost: `+${fmtB(S.milk * p)}`, tip: 'Alle Milch verkaufen', cls: 'sell' });
+      h += tile('sellAllMilk', '', icon('milk'), { label: 'Milch', badge: `×${S.milk}`, cost: `+${S.milk * p} B`, tip: 'Alle Milch verkaufen', cls: 'sell' });
+    }
+    if (bLevel(S, 'animalMarket')) {
+      const price = 2 * animalBuyPrice(S, k);
+      h += tile('buyPair', k, `${icon(def.icon)}<small>♀♂</small>`, { label: 'Kaufen', cost: `${price} B`, tip: `Ein erwachsenes Pärchen vom Tiermarkt kaufen (${price} B)`, off: S.money < price });
     }
     h += '<span class="tray-sep"></span>' + buildTiles(k);
   } else {
     h += buildTiles(k);
   }
-  tray.innerHTML = h || `<span class="pill">🌲</span>`;
+  tray.innerHTML = h || `<span class="pill">🌲${W('Hier gibt es nichts zu kaufen')}</span>`;
 }
 
 function buildTiles(area) {
@@ -631,11 +761,17 @@ function buildTiles(area) {
   for (const [k, b] of Object.entries(CONFIG.buildings)) {
     if (b.area !== area || S.level < b.level) continue;
     const st = buildingStatus(S, k);
-    const owned = S.buildings[k] || 0;
+    const owned = bLevel(S, k);
+    let badge = '';
+    if (b.kind === 'multi') badge = `${owned}/${b.max}`;
+    else if (b.max > 1 && owned) badge = `★${owned}`;
+    else if (owned) badge = '✅';
+    const next = b.kind === 'upgrade' && owned ? `Stufe ${owned + 1}` : '';
     h += tile('build', k, icon(buildingIcon(k)), {
-      badge: b.max > 1 ? `${owned}/${b.max}` : owned ? '✅' : '',
-      cost: owned >= b.max ? '' : `${b.cost} B`,
-      tip: `${b.name}: ${b.tip}${st.can ? '' : ` (${st.why})`}`,
+      label: b.short,
+      badge,
+      cost: st.maxed ? '' : `${st.cost} B`,
+      tip: `${b.name}${next ? ` → ${next}` : ''}: ${b.tip}${st.can ? '' : ` (${st.why})`}`,
       off: !st.can,
     });
   }
@@ -666,6 +802,7 @@ function onActionClick(e) {
     case 'sellSelected': UI.selected = null; return doAction(() => actSellAnimal(S, Number(arg)));
     case 'sellAllEggs': return doAction(() => actSellEggs(S, true));
     case 'sellAllMilk': return doAction(() => actSellMilk(S, true));
+    case 'buyPair': return doAction(() => actBuyPair(S, arg));
     case 'build': return doAction(() => actBuild(S, arg));
   }
 }
@@ -700,7 +837,7 @@ function doAction(fn) {
   const before = S.money;
   const r = fn();
   if (!r) return;
-  if (r.msg) toast(r.msg);
+  if (r.msg || r.say) toast(say(r));
   playSound(r.ok ? r.sound || 'tap' : 'error');
   if (!r.ok) return;
   saveGame(S);
@@ -790,16 +927,18 @@ function closeModal() { UI.els.modal.classList.add('hidden'); }
 
 function showWelcome() {
   const mom = S.animals.find((a) => a.sp === 'gp') || { name: '' };
-  const rule = (tip, html) => `<div class="rule" data-tip="${esc(tip)}">${html}</div>`;
+  const rule = (tip, html) => `<div class="rule" data-tip="${esc(tip)}"><div class="rule-icons">${html}</div>${W(esc(tip), 'rule-text')}</div>`;
+  const n = foodPerBuy(S, 'carrot');
   showModal(`<h2 class="center">${icon('gp')}👑 Meerschwein-Imperium</h2>
     <div class="rules">
       ${rule(`Das ist ${mom.name}. Sie bekommt bald Babys!`, `${icon('gp')}💗 → ${icon('gp_baby')}${icon('gp_baby')}${icon('gp_baby')}`)}
       ${rule('Hungrige Tiere zeigen eine Möhre. Tippe sie an, dann fressen sie. Jedes Tier braucht 1 Möhre pro Tag.', `👆${icon('gp')}<sup>${icon('carrot')}</sup> → 😋`)}
-      ${rule('Tippe auf die Kiste: 1 B = 5 Möhren.', `👆${icon('crate')} = ${icon('coin')}1 → ${icon('carrot')}×5`)}
+      ${rule(`Tippe auf die Kiste: 1 B = ${n} Möhren.`, `👆${icon('crate')} = ${icon('coin')}1 → ${icon('carrot')}×${n}`)}
+      ${rule('Ziehen verschiebt die Karte, zwei Finger (oder das Mausrad) zoomen.', '✋↔️ 🤏🔍')}
       ${rule('Zwei Nächte ohne Futter, dann verhungert ein Tier.', `${icon('gp')}😟😟 → 💀`)}
       ${rule('Zu viele Tiere auf zu wenig Platz werden krank. Kaufe Häuschen oder vergrössere das Gehege.', `${icon('gp')}${icon('gp')}${icon('gp')} > 🏠 → 🤒`)}
       ${rule('Verkaufe Tiere für Batzen. 10 Meerschweinchen musst du behalten.', `${icon('gp')} → ${icon('coin')}`)}
-      ${rule('Hast du 10 erwachsene Meerschweinchen, öffnet sich der Hühnerhof!', `🎯 ${icon('gp')}×10 → ${icon('chicken')}`)}
+      ${rule('Hast du 10 erwachsene Meerschweinchen, öffnet sich ein geheimer neuer Bereich!', `🎯 ${icon('gp')}×10 → 🔓❓`)}
       ${rule('Unten links ist die Werkzeugkiste: Kaufen, Verkaufen, Bauen.', '🧰 → 🔨')}
     </div>
     <p class="hint center">${S.testMode ? '🧪 Neu laden = neuer Tag' : '🌙 Morgen früh geht es weiter'}</p>`,
@@ -814,7 +953,7 @@ function showMorning(reports) {
     for (const e of r.log) {
       h += `<div class="rtile${e.bad ? ' bad' : ''}${e.big ? ' big' : ''}" data-tip="${esc(e.text)}">
         <div class="ricon">${ico(e.icon)}${e.sub ? `<span class="rsub">${icon(CONFIG.species[e.sub] ? CONFIG.species[e.sub].icon : e.sub)}</span>` : ''}</div>
-        <div class="rlabel">${e.label || ''}</div></div>`;
+        <div class="rlabel">${e.label || ''}</div>${W(esc(e.text), 'rtext')}</div>`;
     }
     h += '</div>';
   }
@@ -829,6 +968,7 @@ function showSettings() {
   showModal(`<h2>⚙️</h2>
     <label class="setting"><input type="checkbox" id="set-test" ${S.testMode ? 'checked' : ''}> 🧪 Testmodus (neu laden = neuer Tag)</label>
     <label class="setting"><input type="checkbox" id="set-sound" ${S.sound ? 'checked' : ''}> 🔊 Töne</label>
+    <label class="setting"><input type="checkbox" id="set-kid" ${S.kidMode ? 'checked' : ''}> 👶 Kleinkind-Modus (nur Bilder, kein Text)</label>
     <p class="hint">Ohne Testmodus beginnt jeden Morgen um ${CONFIG.dayStartsAtHour} Uhr ein neuer Tag.</p>`,
   [
     { label: '✔️', tip: 'Fertig' },
@@ -837,6 +977,7 @@ function showSettings() {
   ]);
   $('#set-test').onchange = (e) => { S.testMode = e.target.checked; S.lastDate = gameDateStr(); saveGame(S); renderMenu(); };
   $('#set-sound').onchange = (e) => { S.sound = e.target.checked; saveGame(S); };
+  $('#set-kid').onchange = (e) => { S.kidMode = e.target.checked; saveGame(S); renderAll(); };
 }
 
 function confirmReset() {

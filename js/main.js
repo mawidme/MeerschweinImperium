@@ -26,18 +26,25 @@ function boot() {
   initUI();
   S = loadGame();
   let isNew = false;
-  if (!S || S.v !== 2) { S = newGame(); isNew = true; }
+  if (!S || S.v !== 2) { S = newGame(); isNew = true; } else migrateGame(S);
   BLOB_SEED = S.seed;
 
   // ?test=1 bzw. ?test=0 in der Adresse schaltet den Testmodus um
   const params = new URLSearchParams(location.search);
   if (params.has('test')) S.testMode = params.get('test') !== '0';
+  if (params.has('hour')) HOUR_OVERRIDE = Number(params.get('hour'));   // Tageszeit testen, z.B. ?hour=22
 
   const reports = isNew ? [] : catchUpDays();
 
-  // Entwickler-Parameter: ?skip=5 (5 Tage vorspulen), ?zoom=gp (Bereich öffnen, dazu &menu / &select), ?quiet (keine Dialoge)
+  // Entwickler-Parameter: ?skip=5 (5 Tage vorspulen), ?zoom=gp (Bereich öffnen, dazu &menu / &select), ?quiet (keine Dialoge), ?hour=22 (Tageszeit), ?build=2 (Gebäude)
   const skip = Math.min(60, Number(params.get('skip')) || 0);
   for (let i = 0; i < skip; i++) { advanceDay(S); devAutoplay(S); }
+  // ?build=2: alle freigeschalteten Gebäude auf Stufe 2 (zum Anschauen), &jailed: Räuber sitzen im Gefängnis
+  if (params.has('build')) {
+    const lv = Number(params.get('build')) || 1;
+    for (const [k, b] of Object.entries(CONFIG.buildings)) if (S.level >= b.level) S.buildings[k] = Math.min(b.max, lv);
+    if (params.has('jailed')) S.thievesJailed = true;
+  }
   saveGame(S);
   renderAll();
   applyTransform(false);

@@ -10,6 +10,7 @@ function startLevel(s, lvl) {
     mom.preg = { due: s.day + 1, count: rand(...st.babies) };
     s.animals.push(mom);
     addFood(s, 'gp', st.carrots);
+    s.money += st.money || 0;
   }
   if (lvl === 2) {
     s.animals.push(makeAnimal(s, 'chicken', { adult: true, sex: 'm' }));
@@ -101,7 +102,7 @@ function advanceDay(s) {
   // Fuchs
   const fx = CONFIG.fox;
   const prey = s.animals.filter((a) => fx.targets.includes(a.sp) && !a.preg);
-  const foxP = fx.chance * (s.buildings.fence ? fx.fenceFactor : 1);
+  const foxP = fx.chance * Math.pow(fx.fenceFactor, bLevel(s, 'fence'));
   if (d >= fx.fromDay && d >= s.foxRestUntil && prey.length && chance(foxP)) {
     const victim = pick(prey);
     s.animals = s.animals.filter((a) => a !== victim);
@@ -112,7 +113,7 @@ function advanceDay(s) {
   // Diebe
   const th = CONFIG.thieves;
   if (d >= th.fromDay && !s.thievesJailed && s.money >= th.minMoney && chance(th.chance)) {
-    const stolen = Math.floor(s.money * th.stealFraction);
+    const stolen = Math.min(th.maxSteal, Math.floor(s.money * th.stealFraction));
     s.money -= stolen;
     const nCoins = Math.min(th.maxCoins, Math.max(1, stolen - 1));
     s.pending.coins.push(...makeCoinTrail(s, nCoins));
@@ -193,12 +194,12 @@ function advanceDay(s) {
     for (let i = 0; i < n; i++) s.eggs.push(makeEgg(s, d + 1));
     laid += n;
   }
-  if (laid) L('egg', `×${laid}`, `Die Hennen haben ${laid} Eier gelegt. Verkaufen oder morgen schlüpfen lassen.`);
+  if (laid) L('egg', `×${laid}`, `Die Hennen haben ${laid} Eier gelegt. In Schachteln verkaufen oder morgen schlüpfen lassen.`);
 
   // Milch
   let milk = 0;
   for (const cow of s.animals) {
-    if (cow.sp === 'cow' && cow.sex === 'f' && isAdult(cow) && cow.fedLast && !cow.sick) milk += s.buildings.milker ? 2 : 1;
+    if (cow.sp === 'cow' && cow.sex === 'f' && isAdult(cow) && cow.fedLast && !cow.sick) milk += 1 + bLevel(s, 'milker');
   }
   if (milk) { s.milk += milk; L('milk', `×${milk}`, `Die Kühe haben ${milk} Kannen Milch gegeben.`); }
 
@@ -261,16 +262,18 @@ function checkLevelUp(s, L) {
 }
 
 // =============================================================
-//  Aktionen der Spielenden. Rückgabe: { ok, msg, sound }
+//  Aktionen der Spielenden.
+//  Rückgabe: { ok, msg, say, sound }
+//    msg = nur Bilder (Kleinkind-Modus), say = mit kurzen Wörtern (Standard)
 // =============================================================
 
 function actFeed(s, id) {
   const a = s.animals.find((x) => x.id === id);
   if (!a) return { ok: false };
-  if (a.fedToday) return { ok: false, msg: '😋', quiet: true };
+  if (a.fedToday) return { ok: false, quiet: true };
   if (!takeFood(s, a)) {
     const food = CONFIG.foods[CONFIG.species[a.sp].food];
-    return { ok: false, msg: `${icon(food.icon)} 0!`, noFood: true };
+    return { ok: false, msg: `${icon(food.icon)} 0!`, say: `${icon(food.icon)} Kein Futter mehr! Tippe auf die Kiste zum Kaufen.`, noFood: true };
   }
   a.fedToday = true;
   return { ok: true, sound: 'eat', fed: a };
@@ -278,11 +281,11 @@ function actFeed(s, id) {
 
 function actBuyFood(s, sp) {
   const food = CONFIG.foods[CONFIG.species[sp].food];
-  if (!food.buyable) return { ok: false, msg: `${icon(food.icon)} → ${icon('wheatField')}` };
-  if (s.money < 1) return { ok: false, msg: `${icon('coin')} 0!` };
+  const n = foodPerBuy(s, CONFIG.species[sp].food);
+  if (s.money < 1) return { ok: false, msg: `${icon('coin')} 0!`, say: `${icon('coin')} Zu wenig Batzen. Verkaufe etwas!` };
   s.money -= 1;
-  addFood(s, sp, food.perBuy);
-  return { ok: true, msg: `${icon(food.icon)} +${food.perBuy}`, sound: 'buy' };
+  addFood(s, sp, n);
+  return { ok: true, msg: `${icon(food.icon)} +${n}`, say: `${icon(food.icon)} +${n} ${food.name} gekauft`, sound: 'buy' };
 }
 
 function canSellSpecies(s, sp) {
@@ -293,12 +296,12 @@ function actSellAnimal(s, id) {
   const a = s.animals.find((x) => x.id === id);
   if (!a) return { ok: false };
   const def = CONFIG.species[a.sp];
-  if (!canSellSpecies(s, a.sp)) return { ok: false, msg: `${icon(def.icon)} min. ${def.minKeep}` };
-  if (a.preg) return { ok: false, msg: '💗🍼' };
+  if (!canSellSpecies(s, a.sp)) return { ok: false, msg: `${icon(def.icon)} min. ${def.minKeep}`, say: `Du musst mindestens ${def.minKeep} ${def.plural} behalten.` };
+  if (a.preg) return { ok: false, msg: '💗🍼', say: '💗 Mütter mit Babys im Bauch verkaufen wir nicht.' };
   const price = animalPrice(s, a);
   s.animals = s.animals.filter((x) => x !== a);
   s.money += price;
-  return { ok: true, msg: `${icon('coin')} +${fmtB(price)} B`, sound: 'sell' };
+  return { ok: true, msg: `${icon('coin')} +${price} B`, say: `${esc(a.name)} verkauft: ${icon('coin')} +${price} B`, sound: 'sell' };
 }
 
 /** Passendes Tier zum Verkaufen aussuchen (keine Mütter, nicht den letzten Hahn, Kranke zuerst). */
@@ -318,13 +321,26 @@ function actSellOne(s, sp, adult) {
   return actSellAnimal(s, a.id);
 }
 
+/** Auf dem Tiermarkt ein erwachsenes Pärchen kaufen (z.B. wenn alle Tiere einer Sorte weg sind). */
+function actBuyPair(s, sp) {
+  const def = CONFIG.species[sp];
+  if (!bLevel(s, 'animalMarket')) return { ok: false, msg: `${icon('animalMarket')}?`, say: 'Dafür brauchst du einen Tiermarkt im Dorf.' };
+  const price = 2 * animalBuyPrice(s, sp);
+  if (s.money < price) return { ok: false, msg: `${icon('coin')} ${price} B`, say: `${icon('coin')} Ein Pärchen kostet ${price} B.` };
+  s.money -= price;
+  s.animals.push(makeAnimal(s, sp, { adult: true, sex: 'f' }), makeAnimal(s, sp, { adult: true, sex: 'm' }));
+  return { ok: true, msg: `${icon(def.icon)}${icon(def.icon)} ✅`, say: `${icon(def.icon)}${icon(def.icon)} Pärchen gekauft (−${price} B)`, sound: 'buy' };
+}
+
 function actSellEggs(s, all) {
-  if (!s.eggs.length) return { ok: false };
-  const n = all ? s.eggs.length : 1;
+  const per = CONFIG.products.egg.perUnit;
+  const boxes = Math.floor(s.eggs.length / per);
+  if (!boxes) return { ok: false, msg: `${icon('egg')} ${s.eggs.length}/${per}`, say: `Für eine Schachtel brauchst du ${per} Eier.` };
+  const n = all ? boxes : 1;
   const sum = n * productPrice(s, 'egg');
-  s.eggs.splice(s.eggs.length - n, n);
+  s.eggs.splice(s.eggs.length - n * per, n * per);
   s.money += sum;
-  return { ok: true, msg: `${icon('egg')}×${n} → ${icon('coin')} +${fmtB(sum)} B`, sound: 'sell' };
+  return { ok: true, msg: `${icon('egg')}×${n * per} → ${icon('coin')} +${sum} B`, say: `${n} Eierschachtel${n === 1 ? '' : 'n'} verkauft: ${icon('coin')} +${sum} B`, sound: 'sell' };
 }
 
 function actSellMilk(s, all) {
@@ -333,28 +349,31 @@ function actSellMilk(s, all) {
   const sum = n * productPrice(s, 'milk');
   s.milk -= n;
   s.money += sum;
-  return { ok: true, msg: `${icon('milk')}×${n} → ${icon('coin')} +${fmtB(sum)} B`, sound: 'sell' };
+  return { ok: true, msg: `${icon('milk')}×${n} → ${icon('coin')} +${sum} B`, say: `${n} Milch verkauft: ${icon('coin')} +${sum} B`, sound: 'sell' };
 }
 
 function buildingStatus(s, key) {
   const b = CONFIG.buildings[key];
-  const owned = s.buildings[key] || 0;
-  if (s.level < b.level) return { can: false, why: `⭐ Level ${b.level}` };
-  if (owned >= b.max) return { can: false, why: '✅' };
-  if (b.needs && !s.buildings[b.needs]) return { can: false, why: `braucht ${CONFIG.buildings[b.needs].name}` };
-  if (s.money < b.cost) return { can: false, why: `${b.cost} B nötig` };
-  return { can: true, why: '' };
+  const owned = bLevel(s, key);
+  const cost = buildingCost(s, key);
+  if (s.level < b.level) return { can: false, why: `ab Level ${b.level}`, cost };
+  if (owned >= b.max) return { can: false, why: 'höchste Stufe', cost, maxed: true };
+  if (b.needs && !s.buildings[b.needs]) return { can: false, why: `braucht ${CONFIG.buildings[b.needs].name}`, cost };
+  if (s.money < cost) return { can: false, why: `kostet ${cost} B`, cost };
+  return { can: true, why: '', cost };
 }
 
 function actBuild(s, key) {
   const b = CONFIG.buildings[key];
   const st = buildingStatus(s, key);
-  if (!st.can) return { ok: false, msg: `${icon(buildingIcon(key))} ${st.why}` };
-  s.money -= b.cost;
-  s.buildings[key] = (s.buildings[key] || 0) + 1;
+  if (!st.can) return { ok: false, msg: `${icon(buildingIcon(key))} ${st.maxed ? '✅' : '❌'}`, say: `${icon(buildingIcon(key))} ${b.name}: ${st.why}` };
+  s.money -= st.cost;
+  s.buildings[key] = bLevel(s, key) + 1;
   // Nach einer Erweiterung haben die Tiere mehr Platz: neu verteilen
   if (b.expand) for (const a of animalsOf(s, b.area)) Object.assign(a, randomInside(b.area));
-  return { ok: true, msg: `${icon(buildingIcon(key))} ✅`, sound: 'buy' };
+  const lvl = s.buildings[key];
+  const what = b.kind === 'upgrade' && lvl > 1 ? `${b.name} Stufe ${lvl}` : b.name;
+  return { ok: true, msg: `${icon(buildingIcon(key))} ✅`, say: `${icon(buildingIcon(key))} ${what} gebaut (−${st.cost} B)`, sound: 'buy' };
 }
 
 function actCollectCoin(s, id) {
@@ -362,18 +381,19 @@ function actCollectCoin(s, id) {
   s.pending.coins = s.pending.coins.filter((c) => c.id !== id);
   if (s.pending.coins.length === before) return { ok: false };
   s.money += 1;
-  return { ok: true, msg: `${icon('coin')} +1 B${s.pending.coins.length ? '' : ` → ${icon('tree')}`}`, sound: 'coin' };
+  const left = s.pending.coins.length;
+  return { ok: true, msg: `${icon('coin')} +1 B${left ? '' : ` → ${icon('tree')}`}`, say: `${icon('coin')} +1 B${left ? '' : ' Die Spur führt in den Wald!'}`, sound: 'coin' };
 }
 
 function actSearchHideout(s) {
   const h = s.pending.hideout;
   if (!h) return { ok: false };
-  if (s.pending.coins.length) return { ok: false, msg: `${icon('coin')}×${s.pending.coins.length} …` };
+  if (s.pending.coins.length) return { ok: false, msg: `${icon('coin')}×${s.pending.coins.length} …`, say: `Sammle zuerst die ${s.pending.coins.length} Münzen auf der Spur!` };
   s.money += h.loot;
   s.pending.hideout = null;
   if (s.buildings.jail) {
     s.thievesJailed = true;
-    return { ok: true, msg: `${icon('coin')} +${fmtB(h.loot)} B · ${icon('robber')} → ${icon('jail')}`, sound: 'caught' };
+    return { ok: true, msg: `${icon('coin')} +${h.loot} B · ${icon('robber')} → ${icon('jail')}`, say: `Versteck gefunden: +${h.loot} B. Die Räuber sitzen im Gefängnis!`, sound: 'caught' };
   }
-  return { ok: true, msg: `${icon('coin')} +${fmtB(h.loot)} B · ${icon('robber')}💨 (${icon('jail')}?)`, sound: 'coin' };
+  return { ok: true, msg: `${icon('coin')} +${h.loot} B · ${icon('robber')}💨 (${icon('jail')}?)`, say: `Versteck gefunden: +${h.loot} B. Die Räuber sind abgehauen. Ein Gefängnis wäre gut!`, sound: 'coin' };
 }
